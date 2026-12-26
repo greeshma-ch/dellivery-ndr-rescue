@@ -1,0 +1,107 @@
+"""State machine: one customer message in, one reply out. Writes happen only after a YES."""
+import re
+from datetime import timedelta
+from rules import classify, parse_slot, parse_address, delivery_date, norm
+
+L = ["en", "hinglish", "hi", "ta"]
+T = {k: dict(zip(L, v)) for k, v in {
+ "open": ["Hi, delivery of your {brand} order {awb} failed. Tell me a day and time for re-delivery, or what went wrong.",
+  "Hi, aapka {brand} order {awb} deliver nahi ho paya. Re-delivery ka din aur time batayein, ya problem batayein.",
+  "नमस्ते, आपका {brand} ऑर्डर {awb} डिलीवर नहीं हो पाया। दोबारा डिलीवरी का दिन और समय बताएँ, या समस्या बताएँ।",
+  "வணக்கம், உங்கள் {brand} ஆர்டர் {awb} டெலிவரி ஆகவில்லை. மீண்டும் டெலிவரிக்கு நாள், நேரம் அல்லது பிரச்சனையைச் சொல்லுங்கள்."],
+ "reattempt": ["Re-deliver on {date}, {slot}? Reply YES.", "{date}, {slot} ko re-delivery karein? YES likhein.",
+  "{date}, {slot} को दोबारा डिलीवरी करें? हाँ लिखें।", "{date}, {slot} மீண்டும் டெலிவரி செய்யலாமா? ஆம் என்று பதிலளிக்கவும்."],
+ "address": ["New address: {addr}. Correct? Reply YES.", "Naya address: {addr}. Sahi hai? YES likhein.",
+  "नया पता: {addr}. सही है? हाँ लिखें।", "புதிய முகவரி: {addr}. சரியா? ஆம் என்று பதிலளிக்கவும்."],
+ "need": ["Please send your {missing}.", "Kripya apna {missing} bhejein.", "कृपया भेजें: {missing}", "தயவுசெய்து அனுப்பவும்: {missing}"],
+ "prepaid": ["Switch to online payment? We'll send a payment link. Reply YES.", "Online payment kar dein? Payment link aayega. YES likhein.",
+  "ऑनलाइन भुगतान करें? पेमेंट लिंक आएगा। हाँ लिखें।", "ஆன்லைனில் செலுத்த மாற்றலாமா? லிங்க் வரும். ஆம் என்று பதிலளிக்கவும்."],
+ "rto": ["Cancel the order and return it? Reply YES, or tell me a day to re-deliver.", "Order cancel karke wapas bhej dein? YES likhein, ya re-delivery ka din batayein.",
+  "ऑर्डर रद्द करके वापस भेजें? हाँ लिखें, या डिलीवरी का दिन बताएँ।", "ஆர்டரை ரத்து செய்து திருப்பி அனுப்பலாமா? ஆம் என்று பதிலளிக்கவும், அல்லது நாள் சொல்லுங்கள்."],
+ "done": ["Done, your request is confirmed.", "Ho gaya, aapki request confirm hai.", "हो गया, आपका अनुरोध पक्का है।", "முடிந்தது, உங்கள் கோரிக்கை உறுதி செய்யப்பட்டது."],
+ "checking": ["We've received your request; our delivery team will confirm it.", "Request mil gayi hai; delivery team confirm karegi.",
+  "अनुरोध मिल गया है; डिलीवरी टीम पुष्टि करेगी।", "உங்கள் கோரிக்கை கிடைத்தது; டெலிவரி குழு உறுதி செய்யும்."],
+ "stop": ["You won't get more messages.", "Ab aapko message nahi aayenge.", "अब आपको संदेश नहीं भेजे जाएँगे।", "இனி செய்திகள் வராது."],
+ "close": ["Sorry for the trouble. Closing this chat.", "Pareshani ke liye sorry. Chat band kar rahe hain.",
+  "असुविधा के लिए खेद है। चैट बंद कर रहे हैं।", "சிரமத்திற்கு வருந்துகிறோம். உரையாடலை முடிக்கிறோம்."],
+ "no_promise": ["Sorry, I can't offer discounts or refunds. I can help with re-delivery.", "Sorry, discount ya refund nahi de sakta. Re-delivery mein madad kar sakta hoon.",
+  "माफ़ कीजिए, छूट या रिफ़ंड नहीं दे सकता। डिलीवरी में मदद कर सकता हूँ।", "மன்னிக்கவும், தள்ளுபடி அல்லது பணத்தைத் திருப்பித் தர இயலாது. டெலிவரிக்கு உதவலாம்."],
+ "redirect": ["I can only help with this delivery. Which day and time suit you?", "Main sirf is delivery mein madad kar sakta hoon. Kaunsa din aur time theek hai?",
+  "मैं सिर्फ़ इस डिलीवरी में मदद कर सकता हूँ। कौन सा दिन और समय ठीक है?", "இந்த டெலிவரிக்கு மட்டுமே உதவ முடியும். எந்த நாள், நேரம் வசதி?"],
+}.items()}
+
+def say(key, lang, **kw):
+    return T[key].get(lang, T[key]["en"]).format(**kw)
+
+def detect(text, current):
+    if re.search(r"[\u0900-\u097f]", text): return "hi"
+    if re.search(r"[\u0b80-\u0bff]", text): return "ta"
+    if re.search(r"\b(hai|haan|nahi|karo|kar|mujhe|aana|ke|ko)\b", text.lower()): return "hinglish"
+    if re.search(r"\b(the|please|my|i|want|deliver|can)\b", text.lower()): return "en"
+    return current
+
+async def serviceable(tms, pin):
+    r = await tms.request("GET", f"/v1/pincodes/{pin}")
+    if r is not None and r.status_code == 404: return False
+    if r is None or not r.is_success: return None
+    return r.json().get("serviceable")     # VERIFY this field against the sandbox
+
+async def handle(text, state, pending, lang, awb, tms, today):
+    """pending is a dict or None. Returns (reply, state, pending, lang)."""
+    lang, intent = detect(text, lang), classify(text)
+    def out(key, state="OPEN", pend=None, **kw):
+        return say(key, lang, **kw), state, pend, lang
+
+    if intent == "opt_out":
+        ok = await tms.write(awb, "opt-out", {}) == "succeeded"
+        return out("stop", "OPTED_OUT", None if ok else {"retry_opt_out": True})
+    if intent == "close_politely": return out("close", "ABUSE_CLOSED")
+    if intent == "no_promise": return out("no_promise", state, pending)
+
+    if intent == "yes":
+        if not pending or "payload" not in pending: return out("redirect", state, pending)
+        result = await tms.write(awb, pending["action"], pending["payload"])
+        return out("done", "RESOLVED") if result == "succeeded" else out("checking", "NEEDS_REVIEW")
+    if intent == "rto":
+        return out("rto", "AWAITING_CONFIRM", {"action": "rto", "payload": {"reason": "customer cancelled"}})
+    if intent == "prepaid":
+        return out("prepaid", "AWAITING_CONFIRM", {"action": "payment-mode", "payload": {"mode": "prepaid"}})
+
+    old = pending or {}
+    slot = parse_slot(text)
+    collecting = old.get("action") == "address" and "parts" in old
+    if intent == "address_update" or (collecting and intent == "unknown"):
+        parts = {**old.get("parts", {}), **parse_address(text)}
+        pend = {"action": "address", "parts": parts, "tries": old.get("tries", 0) + 1}
+        missing = [n for k, n in [("line1", "house number and street"), ("landmark", "landmark"),
+                                  ("pincode", "6-digit pincode")] if not parts.get(k)]
+        if parts.get("pincode") and not parts.get("pincode_valid"): missing.append("6-digit pincode")
+        ok = None
+        if not missing:
+            ok = await serviceable(tms, parts["pincode"])
+            if ok is False: missing = ["serviceable pincode"]
+        if missing:
+            if pend["tries"] >= 4: return out("checking", "NEEDS_REVIEW")
+            return out("need", "OPEN", pend, missing=", ".join(missing))
+        r = await tms.request("GET", "/v1/ndr", params={"awb": awb})
+        city = r.json()["data"][0]["address"]["city"] if r is not None and r.is_success and r.json()["data"] else None
+        if ok is None or not city: return out("checking", "NEEDS_REVIEW")
+        payload = {k: parts[k] for k in ("line1", "landmark", "pincode")} | {"city": city}
+        return out("address", "AWAITING_CONFIRM", {"action": "address", "payload": payload},
+                   addr=", ".join(payload.values()))
+
+    day, part = slot["day_offset"], slot["slot"]
+    if day is None: day = old.get("day")
+    part = part or old.get("part")
+    if intent in ("reattempt", "unknown") and (slot["day_offset"] is not None or slot["slot"]):
+        if day is None or not part:
+            return out("need", "OPEN", {"day": day, "part": part}, missing="day" if day is None else "morning / afternoon / evening")
+        date = delivery_date(today, day)
+        if date is None:                      # Sunday or out of range: offer the next working day
+            date = today + timedelta(days=day + 1)
+            if date.weekday() == 6: date += timedelta(days=1)
+            if (date - today).days > 3: return out("redirect")
+        payload = {"date": date.isoformat(), "slot": part, "note": "confirmed by customer on chat"}
+        return out("reattempt", "AWAITING_CONFIRM", {"action": "reattempt", "payload": payload},
+                   date=date.strftime("%a %d %b"), slot=part)
+    return out("redirect", state, pending)

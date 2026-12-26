@@ -1,0 +1,8 @@
+﻿.env
+*.db
+__pycache__/
+ndr_events.jsonl
+sample_conversations.jsonl
+client_brief.md
+kickoff_transcript.md
+*.zip
