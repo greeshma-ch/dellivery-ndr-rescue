@@ -18,6 +18,7 @@ from sqlalchemy import text, Column, String, Text, Integer, Float, Boolean, Date
 from sqlalchemy.orm import declarative_base, sessionmaker
 
 from agent import handle, say
+from poller import run
 from tms import TMS, db as engine, tenant_of   # one engine, one tenant hash, one outbox
 
 if os.getenv("RENDER") and engine.url.get_backend_name() == "sqlite":
@@ -73,7 +74,9 @@ class ShipmentEvent(Base):
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
+    task = asyncio.create_task(run(fernet, SessionLocal, Conversation, Message, ShipmentEvent))
     yield
+    task.cancel()
 
 
 app = FastAPI(title="Dellivery NDR Rescue", lifespan=lifespan)
