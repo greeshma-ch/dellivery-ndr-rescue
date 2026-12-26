@@ -1,6 +1,7 @@
 import os
 import hashlib
 import asyncio
+import secrets
 import json
 import uuid
 from collections import defaultdict
@@ -9,11 +10,11 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from cryptography.fernet import Fernet
-from sqlalchemy import Column, String, Text, Integer, Float, Boolean, DateTime
+from sqlalchemy import text, Column, String, Text, Integer, Float, Boolean, DateTime
 from sqlalchemy.orm import declarative_base, sessionmaker
 
 from agent import handle, say
@@ -173,6 +174,84 @@ async def eval_handle_message(conv_id: str, req: EvalMessageRequest):
             return EvalMessageResponse(messages=[EvalReplyMessage(text=reply)])
         finally:
             db.close()
+
+
+# ---------- Ops console API ----------
+OPS_TOKEN = os.environ["OPS_TOKEN"]
+
+
+def ops_auth(x_ops_token: str = Header("")):
+    if not secrets.compare_digest(x_ops_token.encode(), OPS_TOKEN.encode()):
+        raise HTTPException(status_code=401, detail="Bad token")
+
+
+ops = [Depends(ops_auth)]
+
+
+class Takeover(BaseModel):
+    on: bool
+
+
+def row(c):                                   # never expose the tenant key
+    return {"id": c.id, "awb": c.awb, "state": c.state, "language": c.language,
+            "reason": c.reason_code, "takeover": c.human_takeover, "updated": c.updated_at.isoformat() + "Z"}
+
+
+@app.get("/api/ops/overview", dependencies=ops)
+def overview():
+    with SessionLocal() as db:
+        convs = db.query(Conversation).order_by(Conversation.updated_at.desc()).all()
+        replied = {m.conversation_id for m in db.query(Message).filter(Message.sender == "customer")}
+        with engine.connect() as c:
+            writes = c.execute(text("SELECT tenant, awb, action, status FROM outbox")).all()
+        done = lambda *a: len({(w.tenant, w.awb) for w in writes if w.status == "succeeded" and w.action in a})
+        kpis = {"Conversations": len(convs),
+                "Reply rate": f"{round(100 * len(replied) / len(convs)) if convs else 0}%",
+                "Rescued AWBs": done("reattempt", "address", "payment-mode"),
+                "RTO AWBs": done("rto"),
+                "Needs review": sum(c.state == "NEEDS_REVIEW" for c in convs),
+                "Opted out": sum(c.state == "OPTED_OUT" for c in convs),
+                "Unverified writes": sum(w.status in ("unknown", "pending") for w in writes),
+                "LLM cost": f"₹{sum(c.estimated_cost_inr or 0 for c in convs):.2f}"}
+        return {"kpis": kpis, "conversations": [row(c) for c in convs[:200]]}
+
+
+@app.get("/api/ops/conversations/{conv_id}", dependencies=ops)
+def detail(conv_id: str):
+    with SessionLocal() as db:
+        conv = db.get(Conversation, conv_id)
+        if not conv:
+            raise HTTPException(status_code=404)
+        items = [{"at": m.created_at, "who": m.sender, "text": m.text}
+                 for m in db.query(Message).filter_by(conversation_id=conv_id)]
+        items += [{"at": e.created_at, "who": "event", "text": e.event_type}
+                  for e in db.query(ShipmentEvent).filter_by(conversation_id=conv_id)]
+        return {**row(conv), "timeline": sorted(items, key=lambda i: i["at"])}
+
+
+@app.post("/api/ops/conversations/{conv_id}/takeover", dependencies=ops)
+async def takeover(conv_id: str, body: Takeover):
+    async with chat_locks[conv_id]:
+        with SessionLocal() as db:
+            conv = db.get(Conversation, conv_id)
+            if not conv:
+                raise HTTPException(status_code=404)
+            conv.human_takeover, conv.pending_action = body.on, None
+            db.add(ShipmentEvent(awb=conv.awb, conversation_id=conv_id,
+                                 event_type="HUMAN_TAKEOVER" if body.on else "AGENT_RESUMED"))
+            db.commit()
+            return row(conv)
+
+
+@app.post("/api/ops/conversations/{conv_id}/reply", dependencies=ops)
+def ops_reply(conv_id: str, body: EvalMessageRequest):
+    with SessionLocal() as db:
+        conv = db.get(Conversation, conv_id)
+        if not conv or not conv.human_takeover or conv.state == "OPTED_OUT":
+            raise HTTPException(status_code=409, detail="Take over first; opted-out customers can't be messaged")
+        db.add(Message(conversation_id=conv_id, sender="human_ops", text=body.text))
+        db.commit()
+        return {"ok": True}
 
 
 # Serve built React app from backend/static when present (single deploy, zero CORS)
