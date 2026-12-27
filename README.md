@@ -139,6 +139,7 @@ Customer-wide opt-out is built and tested (`test_flow.py`), but off in the sandb
 - Slot names stay in English in Hindi and Tamil read-backs.
 - With many TMS retries, a reply can take close to a minute.
 - The console queue shows the newest 1,000 rows per filter.
+- The console is single-client for this pilot. Per-tenant views and logins would come next.
 
 ## AI usage log
 | Tool | Used for |
