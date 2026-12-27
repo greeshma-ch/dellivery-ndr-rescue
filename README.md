@@ -8,25 +8,23 @@ A chat agent for failed cash-on-delivery shipments, with an ops console. See [do
 ### Architecture Flow
 
 ```mermaid
-flowchart TD
-    subgraph Outbound["Outbound NDR Ingestion"]
-        A["TMS NDR feed<br/>(GET /v1/ndr?status=open)"] --> B["Poller<br/>(poll.py)"]
-        B --> C["Opener by failure reason<br/>(wrong_address, cod_not_ready, refused, future_delivery, unreachable)"]
+flowchart LR
+    subgraph Out["Outbound"]
+        A["TMS NDR feed"] --> B["Poller"] --> C["Opener<br/>(by reason)"]
     end
 
-    subgraph Inbound["Customer Reply & Resolution"]
-        D["Customer reply"] --> E{"Rules engine<br/>(dates, weekdays, Hinglish/Tamil, STOP, etc.)"}
-        E -- "Matched" --> G["State machine"]
-        E -- "Unmatched" --> F["LLM fallback<br/>(LLM_USED)"]
-        F --> G
-        G --> H{"Customer confirms<br/>'yes'?"}
-        H -- "Yes" --> I["TMS write<br/>(reattempt / address / prepaid / RTO / opt-out)"]
-        H -- "No / unclear" --> G
+    subgraph In["Inbound"]
+        D["Customer reply"] --> E{"Rules"}
+        E -- "match" --> G["State machine"]
+        E -- "miss" --> F["LLM"] --> G
+        G --> H{"'yes'?"}
+        H -- "yes" --> I["TMS write"]
+        H -- "no" --> G
     end
 
     C -.-> D
+```
 
- ```   
 | File (`backend/`) | Role |
 |---|---|
 | `main.py` | Eval hooks, console API, database models |
