@@ -257,7 +257,8 @@ def overview(state: str = "ALL", q: str = ""):
                 "Needs review": sum(c.state == "NEEDS_REVIEW" for c in convs),
                 "Opted out": sum(c.state == "OPTED_OUT" for c in convs),
                 "Unverified writes": sum(w.status in ("unknown", "pending") for w in writes),
-                "LLM cost": f"₹{sum(c.estimated_cost_inr or 0 for c in convs):.4f}"}
+                "LLM cost": f"₹{sum(c.estimated_cost_inr or 0 for c in convs):.4f}",
+                "LLM cost per rescue": f"₹{sum(c.estimated_cost_inr or 0 for c in convs) / rescued:.4f}" if rescued else "-"}
         shown = db.query(Conversation)                 # filter in the DB, then limit
         if state == "HUMAN":
             shown = shown.filter(Conversation.human_takeover.is_(True))
