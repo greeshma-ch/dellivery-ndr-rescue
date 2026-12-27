@@ -5,10 +5,28 @@ A chat agent for failed cash-on-delivery shipments, with an ops console. See [do
 **Live:** https://dellivery-ndr-rescue-im8v.onrender.com
 
 ## How it works
-```
-TMS NDR feed -> poller -> opener by failure reason
-customer reply -> rules -> (LLM only if unmatched) -> state machine -> "yes" -> TMS write
-```
+### Architecture Flow
+
+```mermaid
+flowchart TD
+    subgraph Outbound["Outbound NDR Ingestion"]
+        A["TMS NDR feed<br/>(GET /v1/ndr?status=open)"] --> B["Poller<br/>(poll.py)"]
+        B --> C["Opener by failure reason<br/>(wrong_address, cod_not_ready, refused, future_delivery, unreachable)"]
+    end
+
+    subgraph Inbound["Customer Reply & Resolution"]
+        D["Customer reply"] --> E{"Rules engine<br/>(dates, weekdays, Hinglish/Tamil, STOP, etc.)"}
+        E -- "Matched" --> G["State machine"]
+        E -- "Unmatched" --> F["LLM fallback<br/>(LLM_USED)"]
+        F --> G
+        G --> H{"Customer confirms<br/>'yes'?"}
+        H -- "Yes" --> I["TMS write<br/>(reattempt / address / prepaid / RTO / opt-out)"]
+        H -- "No / unclear" --> G
+    end
+
+    C -.-> D
+
+ ```   
 | File (`backend/`) | Role |
 |---|---|
 | `main.py` | Eval hooks, console API, database models |
