@@ -18,7 +18,8 @@ from cryptography.fernet import Fernet
 from sqlalchemy import text, Column, String, Text, Integer, Float, Boolean, DateTime
 from sqlalchemy.orm import declarative_base, sessionmaker
 
-from agent import handle, opener as first_message
+from agent import handle, say
+import brands
 import contacts
 from llm import cost_inr, interpret
 from rules import classify
@@ -138,7 +139,7 @@ async def eval_start_conversation(req: EvalStartRequest):
         ndr = r.json()["data"][0] if r is not None and r.is_success and r.json()["data"] else {}
         conv.language = ndr.get("customer", {}).get("preferred_language") or "en"
         conv.reason_code = ndr.get("reason_code")
-        opener = first_message(conv.reason_code, conv.language, ndr.get("brand", ""), req.awb)
+        conv.language, opener = brands.first_message(ndr.get("brand"), conv.reason_code, conv.language, req.awb)
         phone = ndr.get("customer", {}).get("phone")
         blocked = contacts.is_opted_out(conv.tms_api_key_hash, phone)
         if blocked:
@@ -149,6 +150,7 @@ async def eval_start_conversation(req: EvalStartRequest):
             db.add(ShipmentEvent(awb=req.awb, conversation_id=conv.id, event_type="OUTBOUND_SENT"))
         db.commit()
         contacts.link(conv.id, conv.tms_api_key_hash, phone, blocked)
+        brands.remember(conv.id, ndr.get("brand"))
 
         return EvalStartResponse(
             conversation_id=conv.id,
@@ -197,9 +199,13 @@ async def handle_customer(conv_id: str, req: EvalMessageRequest):
                     db.add(ShipmentEvent(awb=conv.awb, conversation_id=conv.id, event_type="LLM_USED"))
                 return found
 
+            rules_for = brands.config(brands.brand_of(conv.id))
             reply, state, pending, lang = await handle(
                 req.text, conv.state, pending, conv.language or "en", conv.awb, tms,
-                datetime.now(IST).date(), ask)
+                datetime.now(IST).date(), ask, rules_for.get("languages"))
+            allowed = rules_for.get("allowed_actions")          # opt-out is never restricted
+            if allowed is not None and pending and pending.get("action") and pending["action"] not in allowed:
+                reply, state, pending = say("not_allowed", lang), "NEEDS_REVIEW", None
             conv.state, conv.language = state, lang
             conv.pending_action = json.dumps(pending, ensure_ascii=False) if pending else None
             db.add(Message(conversation_id=conv.id, sender="agent", text=reply))

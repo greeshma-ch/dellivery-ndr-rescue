@@ -33,4 +33,10 @@ with TestClient(main.app) as c:
         assert polled.state == "OPTED_OUT" and not db.query(main.Message).filter_by(conversation_id=polled.id).count()
     os.environ["CUSTOMER_OPT_OUT"] = "false"              # default: only the stopped shipment
     assert start("A2")["messages"]
+    os.environ["BRAND_CONFIG"] = '{"B":{"tone":"formal","allowed_actions":["reattempt"],"languages":["hi"]}}'
+    fresh = start("Z8")
+    assert "प्रिय ग्राहक" in fresh["messages"][0]["text"]              # language and tone
+    j = fresh["conversation_id"]
+    say(j, "cancel my order"); say(j, "yes")                        # action not allowed: no write
+    assert "TMS rto" not in events(j) and "NEEDS_REVIEW" in events(j)
 print("all passed")

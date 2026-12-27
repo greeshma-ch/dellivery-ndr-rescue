@@ -25,6 +25,7 @@ flowchart LR
 | `shipment_events` | awb, conversation_id, event_type, created_at | Timeline |
 | `outbox` | idem_key (primary key), tenant, awb, action, payload, version, status | Every TMS write: `pending`, `succeeded`, `failed`, `unknown` |
 | `contacts` | conversation_id, tenant, phone_hash (keyed hash), opted | Customer-level opt-out |
+| `conversation_brand` | conversation_id, brand | Looks up per-brand settings |
 
 **States:** `OPEN`, `AWAITING_CONFIRM`, `RESOLVED`, `NEEDS_REVIEW`, `OPTED_OUT`, `ABUSE_CLOSED`. Takeover is a separate flag.
 

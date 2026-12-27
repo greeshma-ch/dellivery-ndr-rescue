@@ -42,7 +42,7 @@ The console currently counts **rescue actions written**, not parcels delivered, 
 ## Scope
 **In:** re-delivery slot (today to 3 days, no Sunday), address correction with pincode check, COD to prepaid, RTO, opt-out, English, Hindi, Hinglish and Tamil, desk takeover, KPIs.
 
-**Out:** the real WhatsApp API (a WhatsApp-style web chat stands in), voice calls, discounts or refunds, per-brand settings, per-agent logins.
+**Out:** the real WhatsApp API (a WhatsApp-style web chat stands in), voice calls, discounts or refunds, per-agent logins.
 
 ## Key decisions
 - **The LLM interprets, code decides.** Rules handle clear messages. The model is called only for unmatched ones and cannot write to the TMS or compose replies.

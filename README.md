@@ -2,7 +2,7 @@
 
 A chat agent for failed cash-on-delivery shipments, with an ops console. See [docs/discovery.md](docs/discovery.md).
 
-**Live:** https://dellivery-ndr-rescue-im8v.onrender.com
+**Live:** <your-render-url>
 
 ## The parts of the application
 **1. Poller** (`backend/poller.py`). Every 5 minutes it reads open failed deliveries from the TMS, starts one chat per new shipment with a message matching the failure reason, sends one reminder if there is no reply, then hands the chat to the desk. It sends only within contact hours.
@@ -18,26 +18,6 @@ A chat agent for failed cash-on-delivery shipments, with an ops console. See [do
 **6. Ops console** (`backend/static/index.html`). The desk's screen: KPIs, a searchable and filterable queue, each chat with its timeline, takeover, and manual replies.
 
 **7. API and database** (`backend/main.py`). Eval hooks, chat and console routes, and four tables. See [ARCHITECTURE.md](ARCHITECTURE.md).
-
-
-## Architecural Flow
-```mermaid
-flowchart LR
-    subgraph Out["Outbound"]
-        A["TMS NDR feed"] --> B["Poller"] --> C["Opener<br/>(by reason)"]
-    end
-
-    subgraph In["Inbound"]
-        D["Customer reply"] --> E{"Rules"}
-        E -- "match" --> G["State machine"]
-        E -- "miss" --> F["LLM"] --> G
-        G --> H{"'yes'?"}
-        H -- "yes" --> I["TMS write"]
-        H -- "no" --> G
-    end
-
-    C -.-> D
-```
 
 ## Run it on your machine
 You need Python 3.10 or newer and Git. Commands are for bash; Windows PowerShell differences are noted.
@@ -97,7 +77,8 @@ Open `http://localhost:8000/` and enter your `OPS_TOKEN`.
 | Ops console, takeover, KPIs, customer web chat | Working |
 | LLM fallback (Groq) | Working; no backup provider |
 | Exchange, return, refund | Flagged for a person, never promised |
-| Real WhatsApp, voice calls, per-brand config | Not built |
+| Per-brand tone, actions and languages | Working, via `BRAND_CONFIG` |
+| Real WhatsApp, voice calls | Not built |
 
 ## Environment variables
 | Name | Purpose | Default |
@@ -127,8 +108,12 @@ python eval_rules.py path/to/sample_conversations.jsonl
 ```
 The agent matches 300/300 sample conversations against a fake TMS. The rules were written using these samples, so this is not a measure of accuracy on new messages.
 
-## Customer opt-out
-Customer-wide opt-out is built and tested (`test_flow.py`), but off in the sandbox because every test customer shares one phone number. By default, STOP applies to that shipment only. For real customer data, set `CUSTOMER_OPT_OUT=true`; STOP then also blocks the customer's other shipments, matched by a hashed phone number.
+## Per-brand settings
+Set `BRAND_CONFIG` to JSON keyed by the TMS brand name. Unlisted brands have no restrictions.
+```
+{"Wakefit": {"tone": "formal", "languages": ["en", "hi"], "allowed_actions": ["reattempt", "address", "payment-mode", "rto"]}}
+```
+`tone: formal` changes the opening greeting. `languages` limits reply languages (`en`, `hi`, `hinglish`, `ta`), the first being the fallback. A disallowed action goes to the desk with no TMS write. Opt-out is always allowed. Chats created before this feature use the defaults.
 
 ## Known limits
 - No real WhatsApp API: customers use the web chat, and links are not sent to them.
@@ -139,7 +124,6 @@ Customer-wide opt-out is built and tested (`test_flow.py`), but off in the sandb
 - Slot names stay in English in Hindi and Tamil read-backs.
 - With many TMS retries, a reply can take close to a minute.
 - The console queue shows the newest 1,000 rows per filter.
-- The console is single-client for this pilot. Per-tenant views and logins would come next.
 
 ## AI usage log
 | Tool | Used for |

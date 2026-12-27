@@ -44,6 +44,10 @@ T = {k: dict(zip(L, v)) for k, v in {
   "Aapka order cancel ho gaya hai aur wapas bheja jayega. Batane ke liye dhanyavaad.",
   "आपका ऑर्डर रद्द हो गया है और वापस भेजा जाएगा। बताने के लिए धन्यवाद।",
   "உங்கள் ஆர்டர் ரத்து செய்யப்பட்டு திருப்பி அனுப்பப்படும். தெரிவித்ததற்கு நன்றி."],
+ "not_allowed": ["I can't make that change for this order. I've asked our team to help you.",
+  "Is order mein yeh badlav main nahi kar sakta. Maine team se madad maangi hai.",
+  "इस ऑर्डर में मैं यह बदलाव नहीं कर सकता। मैंने टीम से मदद माँगी है।",
+  "இந்த ஆர்டரில் இந்த மாற்றத்தைச் செய்ய இயலாது. எங்கள் குழுவிடம் உதவி கேட்டுள்ளேன்."],
  "close": ["Sorry for the trouble. Closing this chat.", "Pareshani ke liye sorry. Chat band kar rahe hain.",
   "असुविधा के लिए खेद है। चैट बंद कर रहे हैं।", "சிரமத்திற்கு வருந்துகிறோம். உரையாடலை முடிக்கிறோம்."],
  "no_promise": ["Sorry, I can't offer discounts or refunds. I can help with re-delivery.", "Sorry, discount ya refund nahi de sakta. Re-delivery mein madad kar sakta hoon.",
@@ -98,9 +102,10 @@ async def serviceable(tms, pin):
     if r is None or not r.is_success: return None
     return r.json().get("serviceable")     # VERIFY this field against the sandbox
 
-async def handle(text, state, pending, lang, awb, tms, today, llm=None):
+async def handle(text, state, pending, lang, awb, tms, today, llm=None, languages=None):
     """pending is a dict or None. Returns (reply, state, pending, lang)."""
     lang, intent = detect(text, lang), classify(text)
+    if languages and lang not in languages: lang = languages[0]
     slot = parse_slot(text, today)
     collecting = (pending or {}).get("action") == "address" and "parts" in (pending or {})
     stop_hint = False

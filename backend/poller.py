@@ -2,7 +2,8 @@
 import asyncio, logging, os
 from datetime import datetime, timedelta, timezone
 import contacts
-from agent import opener as first_message, say
+from agent import say
+import brands
 from tms import TMS, tenant_of
 
 log = logging.getLogger("poller")
@@ -24,7 +25,7 @@ async def poll(key, fernet, Session, Conv, Msg, Event):
                                r.status_code if r is not None else "no response")
         body = r.json()
         log.info("page %s: %s open NDRs", page, len(body["data"]))
-        added, skipped, links = [], [], []
+        added, skipped, links, named = [], [], [], []
         with Session() as db:
             awbs = [n["awb"] for n in body["data"]]
             seen = {c.awb for c in db.query(Conv.awb).filter(
@@ -34,7 +35,7 @@ async def poll(key, fernet, Session, Conv, Msg, Event):
                     skipped.append(n["awb"]); continue
                 try:                              # one bad record must not drop the page
                     lang = n["customer"].get("preferred_language") or "en"
-                    opener = first_message(n.get("reason_code"), lang, n.get("brand", ""), n["awb"])
+                    lang, opener = brands.first_message(n.get("brand"), n.get("reason_code"), lang, n["awb"])
                 except (KeyError, AttributeError, TypeError) as e:
                     log.error("bad NDR %s: %s", n.get("awb"), type(e).__name__); continue
                 seen.add(n["awb"]); added.append(n["awb"])
@@ -49,8 +50,10 @@ async def poll(key, fernet, Session, Conv, Msg, Event):
                     db.add(Msg(conversation_id=c.id, sender="agent", text=opener))
                     db.add(Event(awb=c.awb, conversation_id=c.id, event_type="OUTBOUND_SENT"))
                 links.append((c.id, tenant_of(key), phone, c.state == "OPTED_OUT"))
+                named.append((c.id, n.get("brand")))
             db.commit()
             for item in links: contacts.link(*item)      # after commit, so no write lock clash
+            for item in named: brands.remember(*item)
         log.info("inserted %s; already tracked %s", added, skipped)
         page = body.get("next_page")
         await asyncio.sleep(3)       # leave rate-limit room for customer write-backs
