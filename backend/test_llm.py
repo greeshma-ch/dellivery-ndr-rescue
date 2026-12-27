@@ -27,6 +27,10 @@ async def main():
     for intent in ("stop", "cancel", "yes", "other"):       # the model alone never writes
         await run({"intent": intent})
     assert not writes
+    ask = model({"intent": "reattempt", "day_offset": 1, "slot": "morning"})
+    async def llm(text): return (await ask(text))[0]
+    reply, *_ = await handle("29th evening", "OPEN", None, "en", "A1", t, date(2026, 12, 28), llm)
+    assert "Tue 29 Dec, evening" in reply and not writes      # day from model, slot from rules
     assert safe_text("call 98765 43210") == "call [PHONE]" and safe_text("flat 4, MG Road") is None
     print("all passed")
 asyncio.run(main())

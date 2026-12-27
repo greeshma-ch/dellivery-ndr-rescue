@@ -65,6 +65,8 @@ def opener(reason, lang, brand, awb):
     return HELLO[i].format(brand=brand, awb=awb) + OPENERS[kind][i] if kind else say("open", lang, brand=brand, awb=awb)
 
 def say(key, lang, **kw):
+    if key == "need" and lang == "en" and kw["missing"] == "day":
+        kw["missing"] = "preferred day, for example Tuesday"
     if key == "need" and lang in L[1:]:
         kw["missing"] = ", ".join(WORDS.get(w, [w] * 3)[L.index(lang) - 1] for w in kw["missing"].split(", "))
     return T[key].get(lang, T[key]["en"]).format(**kw)
@@ -90,9 +92,17 @@ async def handle(text, state, pending, lang, awb, tms, today, llm=None):
     stop_hint = False
     if intent == "unknown" and not collecting and {"line1", "landmark"} <= parse_address(text).keys():
         intent = "address_update"
-    if llm and intent == "unknown" and not collecting and not any(v is not None for v in slot.values()):
+    if intent == "unknown" and not collecting and "," in text and re.search(
+            r"\b(nagar|road|street|sector|colony|marg|lane|flat|house|plot|near)\b|गली|தெரு", text, re.I):
+        intent = "address_update"
+    known = any(v is not None for v in slot.values())
+    half = known and None in slot.values() and len(text.split()) > 1 and not pending   # e.g. "29th evening"
+    if llm and intent == "unknown" and not collecting and (not known or half):
         found = await llm(text)
-        if found:
+        if found and known:                    # model only fills the gap; rule values win
+            if found["intent"] == "reattempt":
+                slot = {k: v if v is not None else found[k] for k, v in slot.items()}
+        elif found:
             intent = {"cancel": "rto", "prepaid": "prepaid", "address_change": "address_update",
                       "abuse": "close_politely", "discount": "no_promise", "reattempt": "reattempt"}.get(found["intent"], "unknown")
             stop_hint = found["intent"] == "stop"     # opting out needs the customer's own STOP
