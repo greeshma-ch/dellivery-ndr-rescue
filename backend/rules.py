@@ -13,6 +13,10 @@ ABUSE = r"idiot|useless|worst company|go to hell|bekaa?r|pagal|dimaag mat|बे
 PROMISE = r"discount|refund|free delivery|छूट|தள்ளுபடி"
 CANCEL = (r"never ordered|don'?t want|cancel|order hi nahi|nahi chahiye|wapas le|"
           r"ऑर्डर नहीं किया|नहीं चाहिए|रद्द|ஆர்டர் செய்யவில்லை|வேண்டாம்|ரத்து")
+CHANGE = (r"(wrong|change|new|update|incorrect)\b.{0,25}address|address\b.{0,25}(wrong|change|incorrect|galat)|"
+          r"पता गलत|पता बदल|முகவரி தவறு|முகவரியை மாற்ற")
+ADDRESS = (r"(address|pata\b|पता|முகவரி).{0,40}(wrong|change|incorrect|galat|badal|गलत|बदल|தவறு|மாற்ற)|"
+           r"(wrong|change|incorrect|update|new|galat|naya).{0,20}(address|pata\b)")
 PREPAID = r"pay online|online pay|upi|payment link|ऑनलाइन|ஆன்லைனில்"
 
 # Order matters: "day after tomorrow" must be tested before "tomorrow".
@@ -37,8 +41,9 @@ def classify(text):
             if intent == "rto" and (first(DAYS, n) is not None or re.search(r"(don'?t|dont|do not) cancel|cancel mat", n)):
                 return "unknown"
             return intent
-    if re.search(r"(?<!\d)\d{5,6}(?!\d)", n): return "address_update"
+    if re.search(r"(?<!\d)\d{5,6}(?!\d)", n) or re.search(CHANGE, n): return "address_update"
     if first(DAYS, n) is not None and first(SLOTS, n): return "reattempt"
+    if re.search(ADDRESS, n): return "address_update"
     return "unknown"   # -> LLM (if no PII), else redirect / human review
 
 def parse_slot(text):

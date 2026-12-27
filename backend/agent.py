@@ -18,6 +18,8 @@ T = {k: dict(zip(L, v)) for k, v in {
  "address": ["New address: {addr}. Correct? Reply YES.", "Naya address: {addr}. Sahi hai? YES likhein.",
   "नया पता: {addr}. सही है? हाँ लिखें।", "புதிய முகவரி: {addr}. சரியா? ஆம் என்று பதிலளிக்கவும்."],
  "need": ["Please send your {missing}.", "Kripya apna {missing} bhejein.", "कृपया भेजें: {missing}", "தயவுசெய்து அனுப்பவும்: {missing}"],
+ "unserved": ["We can't deliver to pincode {pin}. Please send another pincode.", "Pincode {pin} par delivery nahi hoti. Doosra pincode bhejein.",
+  "पिनकोड {pin} पर डिलीवरी नहीं होती। दूसरा पिनकोड भेजें।", "{pin} பின்கோடுக்கு டெலிவரி இல்லை. வேறு பின்கோடு அனுப்பவும்."],
  "prepaid": ["Switch to online payment? We'll send a payment link. Reply YES.", "Online payment kar dein? Payment link aayega. YES likhein.",
   "ऑनलाइन भुगतान करें? पेमेंट लिंक आएगा। हाँ लिखें।", "ஆன்லைனில் செலுத்த மாற்றலாமா? லிங்க் வரும். ஆம் என்று பதிலளிக்கவும்."],
  "rto": ["Cancel the order and return it? Reply YES, or tell me a day to re-deliver.", "Order cancel karke wapas bhej dein? YES likhein, ya re-delivery ka din batayein.",
@@ -66,7 +68,8 @@ async def handle(text, state, pending, lang, awb, tms, today):
 
     if intent == "yes":
         if pending and "parts" in pending:          # "yes" while details are still missing
-            need = [n for k, n in FIELDS if not pending["parts"].get(k)] or ["6-digit pincode"]
+            need = [n for k, n in FIELDS if not pending["parts"].get(k)] or [
+                "serviceable pincode" if pending["parts"].get("pincode_valid") else "6-digit pincode"]
             return out("need", state, pending, missing=", ".join(need))
         if not pending or "payload" not in pending: return out("redirect", state, pending)
         result = await tms.write(awb, pending["action"], pending["payload"])
@@ -91,7 +94,9 @@ async def handle(text, state, pending, lang, awb, tms, today):
         ok = None
         if not missing:
             ok = await serviceable(tms, parts["pincode"])
-            if ok is False: missing = ["serviceable pincode"]
+            if ok is False:                  # forget it, so it is asked for again
+                bad = pend["parts"].pop("pincode")
+                return out("unserved", "OPEN", pend, pin=bad)
         if missing:
             if pend["tries"] >= 4: return out("checking", "NEEDS_REVIEW")
             return out("need", "OPEN", pend, missing=", ".join(missing))

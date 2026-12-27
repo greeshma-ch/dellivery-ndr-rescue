@@ -42,3 +42,12 @@ async def free_form():
         print(" ", turn, "->", reply)
     print(writes)
 asyncio.run(free_form())
+
+async def unserved():
+    def nope(req): return httpx.Response(200, json={"serviceable": False})
+    t = TMS("k3", httpx.MockTransport(nope)); state, pending, lang = "OPEN", None, "en"
+    for turn in ["The address on the order is wrong, I need to change it",
+                 "House 4B, Sector 18, near Metro Gate 2, Gurugram 122001", "yes"]:
+        reply, state, pending, lang = await handle(turn, state, pending, lang, "F2", t, TODAY)
+        print(" ", turn, "->", reply)
+asyncio.run(unserved())
