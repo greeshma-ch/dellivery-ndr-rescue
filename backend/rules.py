@@ -61,4 +61,24 @@ def parse_address(text):
     m = (re.match(r"(?P<line1>.+), (?:near |landmark )(?P<landmark>[^,]+)", body) or
          re.match(r"(?P<line1>.+), (?P<landmark>[^,]+?) (?:ke paas|के पास|அருகில்)", body))
     if m: out.update(m.groupdict())
+    out.update(split_address(text, out))
+    return out
+
+CITIES = {"mumbai", "pune", "delhi", "new delhi", "bengaluru", "bangalore", "chennai", "hyderabad", "kolkata",
+          "gurugram", "gurgaon", "noida", "ahmedabad", "jaipur", "lucknow", "indore", "coimbatore", "nagpur", "surat"}
+LEAD = r"^\s*(please |pls )?(deliver (it )?(to|at)|my (new )?address is|new address( is)?|address)\s*:?\s*"
+MARK = r"^(near|opp\.?|opposite|behind|next to|beside|landmark:?)\s+"
+
+def split_address(text, found):
+    """Comma-separated address in free form. City is taken only if it's a known one."""
+    body = re.sub(LEAD, "", text, flags=re.I)
+    body = re.sub(r"(,?\s*pin ?code)?\s*(?<!\d)\d{5,6}(?!\d)", "", body, flags=re.I)
+    parts = [p.strip(" .।") for p in body.split(",") if p.strip(" .।")]
+    out = {}
+    if parts and parts[-1].lower() in CITIES: out["city"] = parts.pop()
+    if "line1" in found: return out
+    marks = [p for p in parts if re.match(MARK, p, re.I)]
+    if marks: out["landmark"] = re.sub(MARK, "", marks[0], flags=re.I)
+    street = [p for p in parts if p not in marks]
+    if any(re.search(r"\d", p) for p in street): out["line1"] = ", ".join(street)
     return out

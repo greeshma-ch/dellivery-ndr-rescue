@@ -34,6 +34,8 @@ T = {k: dict(zip(L, v)) for k, v in {
   "मैं सिर्फ़ इस डिलीवरी में मदद कर सकता हूँ। कौन सा दिन और समय ठीक है?", "இந்த டெலிவரிக்கு மட்டுமே உதவ முடியும். எந்த நாள், நேரம் வசதி?"],
 }.items()}
 
+FIELDS = [("line1", "house number and street"), ("landmark", "landmark"), ("pincode", "6-digit pincode")]
+
 def say(key, lang, **kw):
     return T[key].get(lang, T[key]["en"]).format(**kw)
 
@@ -63,6 +65,9 @@ async def handle(text, state, pending, lang, awb, tms, today):
     if intent == "no_promise": return out("no_promise", state, pending)
 
     if intent == "yes":
+        if pending and "parts" in pending:          # "yes" while details are still missing
+            need = [n for k, n in FIELDS if not pending["parts"].get(k)] or ["6-digit pincode"]
+            return out("need", state, pending, missing=", ".join(need))
         if not pending or "payload" not in pending: return out("redirect", state, pending)
         result = await tms.write(awb, pending["action"], pending["payload"])
         return out("done", "RESOLVED") if result == "succeeded" else out("checking", "NEEDS_REVIEW")
@@ -75,10 +80,13 @@ async def handle(text, state, pending, lang, awb, tms, today):
     slot = parse_slot(text)
     collecting = old.get("action") == "address" and "parts" in old
     if intent == "address_update" or (collecting and intent == "unknown"):
-        parts = {**old.get("parts", {}), **parse_address(text)}
+        have, new = old.get("parts", {}), parse_address(text)
+        gaps = [k for k, _ in FIELDS[:2] if not have.get(k)]
+        if have and len(gaps) == 1 and not new:     # a bare answer to the one thing we asked for
+            new = {gaps[0]: re.sub(r"^(near|landmark:?)\s+", "", text.strip(" ."), flags=re.I)}
+        parts = {**have, **new}
         pend = {"action": "address", "parts": parts, "tries": old.get("tries", 0) + 1}
-        missing = [n for k, n in [("line1", "house number and street"), ("landmark", "landmark"),
-                                  ("pincode", "6-digit pincode")] if not parts.get(k)]
+        missing = [n for k, n in FIELDS if not parts.get(k)]
         if parts.get("pincode") and not parts.get("pincode_valid"): missing.append("6-digit pincode")
         ok = None
         if not missing:
@@ -90,6 +98,7 @@ async def handle(text, state, pending, lang, awb, tms, today):
         r = await tms.request("GET", "/v1/ndr", params={"awb": awb})
         city = r.json()["data"][0]["address"]["city"] if r is not None and r.is_success and r.json()["data"] else None
         if ok is None or not city: return out("checking", "NEEDS_REVIEW")
+        city = parts.get("city") or city         # a city the customer typed beats the old one
         payload = {k: parts[k] for k in ("line1", "landmark", "pincode")} | {"city": city}
         return out("address", "AWAITING_CONFIRM", {"action": "address", "payload": payload},
                    addr=", ".join(payload.values()))

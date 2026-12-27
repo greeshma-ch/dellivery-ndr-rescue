@@ -33,3 +33,12 @@ async def main():
         if not good: bad.append((c["conversation_id"], g["action"], list(writes)))
     print(f"{ok}/{i+1}", bad[:5])
 asyncio.run(main())
+
+async def free_form():
+    writes.clear()
+    t = TMS("k2", httpx.MockTransport(fake)); state, pending, lang = "OPEN", None, "en"
+    for turn in ["Please deliver to Flat 4B, Sector 18, Gurugram 122001", "yes", "City Mall", "yes"]:
+        reply, state, pending, lang = await handle(turn, state, pending, lang, "F1", t, TODAY)
+        print(" ", turn, "->", reply)
+    print(writes)
+asyncio.run(free_form())
