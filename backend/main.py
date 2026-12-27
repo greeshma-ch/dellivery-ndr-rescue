@@ -3,6 +3,7 @@ import hashlib
 import asyncio
 import secrets
 import json
+import logging
 import uuid
 from collections import defaultdict
 from pathlib import Path
@@ -74,6 +75,7 @@ class ShipmentEvent(Base):
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
+    logging.getLogger("poller").info("database backend: %s", engine.url.get_backend_name())
     task = asyncio.create_task(run(fernet, SessionLocal, Conversation, Message, ShipmentEvent))
     yield
     task.cancel()
@@ -203,7 +205,7 @@ def row(c):                                   # never expose the tenant key
 @app.get("/api/ops/overview", dependencies=ops)
 def overview():
     with SessionLocal() as db:
-        convs = db.query(Conversation).order_by(Conversation.updated_at.desc()).all()
+        convs = db.query(Conversation).order_by(Conversation.created_at.desc()).all()
         replied = {m.conversation_id for m in db.query(Message).filter(Message.sender == "customer")}
         with engine.connect() as c:
             writes = c.execute(text("SELECT tenant, awb, action, status FROM outbox")).all()
@@ -216,7 +218,7 @@ def overview():
                 "Opted out": sum(c.state == "OPTED_OUT" for c in convs),
                 "Unverified writes": sum(w.status in ("unknown", "pending") for w in writes),
                 "LLM cost": f"₹{sum(c.estimated_cost_inr or 0 for c in convs):.2f}"}
-        return {"kpis": kpis, "conversations": [row(c) for c in convs[:200]]}
+        return {"kpis": kpis, "conversations": [row(c) for c in convs[:1000]]}
 
 
 @app.get("/api/ops/conversations/{conv_id}", dependencies=ops)
