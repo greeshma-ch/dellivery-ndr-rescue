@@ -40,6 +40,10 @@ T = {k: dict(zip(L, v)) for k, v in {
   "Refund ka vaada nahi kar sakta. Team ko check karne ko kaha hai. Re-delivery abhi bhi ho sakti hai.",
   "रिफ़ंड का वादा नहीं कर सकता। टीम से जाँचने को कहा है। दोबारा डिलीवरी अभी भी हो सकती है।",
   "பணத்தைத் திருப்புவதாக உறுதியளிக்க இயலாது. எங்கள் குழுவிடம் சரிபார்க்கக் கேட்டுள்ளேன். மீண்டும் டெலிவரி ஏற்பாடு செய்யலாம்."],
+ "cancelled": ["Your order is cancelled and will be returned. Thank you for letting us know, and have a good day.",
+  "Aapka order cancel ho gaya hai aur wapas bheja jayega. Batane ke liye dhanyavaad.",
+  "आपका ऑर्डर रद्द हो गया है और वापस भेजा जाएगा। बताने के लिए धन्यवाद।",
+  "உங்கள் ஆர்டர் ரத்து செய்யப்பட்டு திருப்பி அனுப்பப்படும். தெரிவித்ததற்கு நன்றி."],
  "close": ["Sorry for the trouble. Closing this chat.", "Pareshani ke liye sorry. Chat band kar rahe hain.",
   "असुविधा के लिए खेद है। चैट बंद कर रहे हैं।", "சிரமத்திற்கு வருந்துகிறோம். உரையாடலை முடிக்கிறோம்."],
  "no_promise": ["Sorry, I can't offer discounts or refunds. I can help with re-delivery.", "Sorry, discount ya refund nahi de sakta. Re-delivery mein madad kar sakta hoon.",
@@ -147,7 +151,7 @@ async def handle(text, state, pending, lang, awb, tms, today, llm=None):
             return out("need", state, pending, missing=", ".join(need))
         if not pending or "payload" not in pending: return out("redirect", state, pending)
         result = await tms.write(awb, pending["action"], pending["payload"])
-        return out("done", "RESOLVED") if result == "succeeded" else out("checking", "NEEDS_REVIEW")
+        return out("cancelled" if pending["action"] == "rto" else "done", "RESOLVED") if result == "succeeded" else out("checking", "NEEDS_REVIEW")
     if intent == "rto":
         return out("rto", "AWAITING_CONFIRM", {"action": "rto", "payload": {"reason": "customer cancelled"}})
     if intent == "prepaid":

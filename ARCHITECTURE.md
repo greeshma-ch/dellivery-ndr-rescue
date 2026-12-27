@@ -24,6 +24,7 @@ flowchart LR
 | `messages` | conversation_id, sender (`agent`, `customer`, `human_ops`), text | Chat history |
 | `shipment_events` | awb, conversation_id, event_type, created_at | Timeline |
 | `outbox` | idem_key (primary key), tenant, awb, action, payload, version, status | Every TMS write: `pending`, `succeeded`, `failed`, `unknown` |
+| `contacts` | conversation_id, tenant, phone_hash (keyed hash), opted | Customer-level opt-out |
 
 **States:** `OPEN`, `AWAITING_CONFIRM`, `RESOLVED`, `NEEDS_REVIEW`, `OPTED_OUT`, `ABUSE_CLOSED`. Takeover is a separate flag.
 
@@ -40,4 +41,4 @@ flowchart LR
 | One shared ops token | Enough for a pilot | No per-agent audit trail |
 
 ## Privacy
-Stored TMS keys are encrypted. Phone numbers are not stored. Address-like messages are not sent to the LLM and phone numbers are masked; names can still pass. Customer messages, including addresses, are stored unencrypted in Postgres.
+Stored TMS keys are encrypted. Phone numbers are not stored, only a keyed hash for opt-out. Address-like messages are not sent to the LLM and phone numbers are masked; names can still pass. Customer messages, including addresses, are stored unencrypted in Postgres.

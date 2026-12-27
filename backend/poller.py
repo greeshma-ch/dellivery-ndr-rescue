@@ -1,6 +1,7 @@
 """Background loop: poll open NDRs, send the opener once, one reminder, then hand to the desk."""
 import asyncio, logging, os
 from datetime import datetime, timedelta, timezone
+import contacts
 from agent import opener as first_message, say
 from tms import TMS, tenant_of
 
@@ -23,7 +24,7 @@ async def poll(key, fernet, Session, Conv, Msg, Event):
                                r.status_code if r is not None else "no response")
         body = r.json()
         log.info("page %s: %s open NDRs", page, len(body["data"]))
-        added, skipped = [], []
+        added, skipped, links = [], [], []
         with Session() as db:
             awbs = [n["awb"] for n in body["data"]]
             seen = {c.awb for c in db.query(Conv.awb).filter(
@@ -40,9 +41,16 @@ async def poll(key, fernet, Session, Conv, Msg, Event):
                 c = Conv(awb=n["awb"], tms_api_key=fernet.encrypt(key.encode()).decode(),
                          tms_api_key_hash=tenant_of(key), language=lang, reason_code=n.get("reason_code"))
                 db.add(c); db.flush()
-                db.add(Msg(conversation_id=c.id, sender="agent", text=opener))
-                db.add(Event(awb=c.awb, conversation_id=c.id, event_type="OUTBOUND_SENT"))
+                phone = n["customer"].get("phone")
+                if contacts.is_opted_out(tenant_of(key), phone):
+                    c.state = "OPTED_OUT"
+                    db.add(Event(awb=c.awb, conversation_id=c.id, event_type="Not contacted: customer opted out"))
+                else:
+                    db.add(Msg(conversation_id=c.id, sender="agent", text=opener))
+                    db.add(Event(awb=c.awb, conversation_id=c.id, event_type="OUTBOUND_SENT"))
+                links.append((c.id, tenant_of(key), phone, c.state == "OPTED_OUT"))
             db.commit()
+            for item in links: contacts.link(*item)      # after commit, so no write lock clash
         log.info("inserted %s; already tracked %s", added, skipped)
         page = body.get("next_page")
         await asyncio.sleep(3)       # leave rate-limit room for customer write-backs

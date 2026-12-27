@@ -2,51 +2,64 @@
 
 A chat agent for failed cash-on-delivery shipments, with an ops console. See [docs/discovery.md](docs/discovery.md).
 
-**Live:** https://dellivery-ndr-rescue-im8v.onrender.com
+**Live:** <your-render-url>
 
-## How it works
-### Architecture Flow
+## The parts of the application
+**1. Poller** (`backend/poller.py`). Every 5 minutes it reads open failed deliveries from the TMS, starts one chat per new shipment with a message matching the failure reason, sends one reminder if there is no reply, then hands the chat to the desk. It sends only within contact hours.
 
-```mermaid
-flowchart LR
-    subgraph Out["Outbound"]
-        A["TMS NDR feed"] --> B["Poller"] --> C["Opener<br/>(by reason)"]
-    end
+**2. Customer chat** (`backend/static/chat.html`). A WhatsApp-style web page where the customer replies. Open it from the console, or at `/chat.html?c=<conversation id>`.
 
-    subgraph In["Inbound"]
-        D["Customer reply"] --> E{"Rules"}
-        E -- "match" --> G["State machine"]
-        E -- "miss" --> F["LLM"] --> G
-        G --> H{"'yes'?"}
-        H -- "yes" --> I["TMS write"]
-        H -- "no" --> G
-    end
+**3. Agent** (`backend/agent.py`, `rules.py`). Works out what the customer wants: new slot, new address, pay online, cancel or stop. It reads the action back and writes only after "yes". STOP acts at once. Exchanges, returns and refunds are flagged for a person.
 
-    C -.-> D
+**4. LLM fallback** (`backend/llm.py`). Used when the rules cannot read a message, or cannot tell which day is meant. It returns an intent, day and slot. It cannot reply or write. If it is unavailable, the agent asks the customer again.
+
+**5. TMS client** (`backend/tms.py`). Handles the 30-requests-a-minute limit, retries, and an idempotency key on every write so a lost response does not book twice.
+
+**6. Ops console** (`backend/static/index.html`). The desk's screen: KPIs, a searchable and filterable queue, each chat with its timeline, takeover, and manual replies.
+
+**7. API and database** (`backend/main.py`). Eval hooks, chat and console routes, and four tables. See [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## Run it on your machine
+You need Python 3.10 or newer and Git. Commands are for bash; Windows PowerShell differences are noted.
+
+**1. Get the code**
 ```
-
-| File (`backend/`) | Role |
-|---|---|
-| `main.py` | Eval hooks, console API, database models |
-| `agent.py` | State machine and reply templates |
-| `rules.py` | Multilingual intent, slot and address parsing |
-| `llm.py` | Groq fallback, PII gate, cost estimate |
-| `tms.py` | Rate limit, retries, idempotent writes |
-| `poller.py` | Polling, outreach, single reminder |
-| `static/index.html` | Ops console |
-| `static/chat.html` | Customer chat (`/chat.html?c=<conversation id>`) |
-
-## Setup
-Python 3.10 or newer.
-```
+git clone <your-repo-url>
+cd <repo-folder>
 cp .env.example .env
+pip install -r backend/requirements.txt python-dotenv
+```
+
+**2. Create the keys and tokens.** Put each value after its name in `.env`.
+
+| Name | How to get it |
+|---|---|
+| `FERNET_KEY` (required) | `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"` |
+| `OPS_TOKEN` (required) | `python -c "import secrets; print(secrets.token_urlsafe(24))"` You type this into the console. |
+| `POLL_API_KEY` (optional) | A TMS sandbox key, see step 3. Without it, polling is off. |
+| `GROQ_API_KEY` (optional) | Sign in at https://console.groq.com, open **API Keys**, create one. Without it, the agent uses rules only. |
+| `DATABASE_URL` | Keep the SQLite default, or paste a Postgres string, for example from https://neon.tech |
+
+**3. Create a TMS sandbox key**
+
+bash:
+```
+curl -X POST https://d2fx6o52qv8n2b.cloudfront.net/v1/sandbox/tenants -H "Content-Type: application/json" -d '{"name":"local-test"}'
+```
+PowerShell:
+```
+Invoke-RestMethod -Method Post https://d2fx6o52qv8n2b.cloudfront.net/v1/sandbox/tenants -ContentType "application/json" -Body '{"name":"local-test"}'
+```
+Copy the key from the response.
+
+**4. Start the app**
+```
 cd backend
-pip install -r requirements.txt python-dotenv
-python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
-# put that value in FERNET_KEY, choose an OPS_TOKEN, then:
 uvicorn main:app --env-file ../.env --workers 1
 ```
-Console: `http://localhost:8000/`
+Open `http://localhost:8000/` and enter your `OPS_TOKEN`.
+
+**5. Try it.** With `POLL_API_KEY` set and the time between 9 am and 9 pm IST (or `SEND_HOURS=0-24`), chats appear in the console. Open one, click **Open customer chat**, send "tomorrow evening", then "yes". A new sandbox key has many open shipments, so loading takes a few minutes.
 
 ## Test logins
 - **Ops console:** one shared token, provided privately with the submission. It is not stored in this repo.
@@ -87,6 +100,7 @@ Console: `http://localhost:8000/`
 ## Tests
 ```
 python test_tms.py                                   # lost responses do not double-book
+python test_flow.py                                  # opt-out, takeover, cancel, timeline
 python test_llm.py                                   # the model alone never writes
 python test_agent.py path/to/sample_conversations.jsonl
 python eval_rules.py path/to/sample_conversations.jsonl
@@ -96,7 +110,7 @@ The agent matches 300/300 sample conversations against a fake TMS. The rules wer
 ## Known limits
 - No real WhatsApp API: customers use the web chat, and links are not sent to them.
 - "Rescued" means a successful TMS write, not a delivered parcel.
-- Opt-out applies per shipment, not across a customer's shipments.
+- STOP applies to one shipment by default. `CUSTOMER_OPT_OUT=true` blocks the customer's other shipments by hashed phone number. It is off because sandbox customers share one number.
 - Pending or unknown writes are not reconciled automatically.
 - One server process only (in-memory rate limiter and locks).
 - Slot names stay in English in Hindi and Tamil read-backs.

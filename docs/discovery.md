@@ -54,7 +54,7 @@ The console currently counts **rescue actions written**, not parcels delivered, 
 |---|---|---|
 | Double booking | Idempotency key, repeated "yes" reuses it | Pending writes are not reconciled after a restart |
 | PII reaching the LLM | Address-like messages withheld, phones masked | Names and unusual address text can pass |
-| Messaging after STOP | TMS opt-out, chat closed | Not carried to the same customer's other shipments |
+| Messaging after STOP | TMS opt-out and chat closed; a hashed-phone block across shipments is built but switched off in the sandbox | Sandbox customers share one phone number, so it must be enabled for real data |
 | Misread message | Read-back before any write | Rules were built on templated samples |
 | LLM quota or outage | Rules first, template reply on failure | No backup provider |
 | TMS failures and limits | Retries, 28 requests a minute per key | Limiter is in memory, so one server process only |

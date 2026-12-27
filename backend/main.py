@@ -19,7 +19,9 @@ from sqlalchemy import text, Column, String, Text, Integer, Float, Boolean, Date
 from sqlalchemy.orm import declarative_base, sessionmaker
 
 from agent import handle, opener as first_message
+import contacts
 from llm import cost_inr, interpret
+from rules import classify
 from poller import run
 from tms import TMS, db as engine, tenant_of   # one engine, one tenant hash, one outbox
 
@@ -137,13 +139,20 @@ async def eval_start_conversation(req: EvalStartRequest):
         conv.language = ndr.get("customer", {}).get("preferred_language") or "en"
         conv.reason_code = ndr.get("reason_code")
         opener = first_message(conv.reason_code, conv.language, ndr.get("brand", ""), req.awb)
-        db.add(Message(conversation_id=conv.id, sender="agent", text=opener))
-        db.add(ShipmentEvent(awb=req.awb, conversation_id=conv.id, event_type="OUTBOUND_SENT"))
+        phone = ndr.get("customer", {}).get("phone")
+        blocked = contacts.is_opted_out(conv.tms_api_key_hash, phone)
+        if blocked:
+            conv.state = "OPTED_OUT"
+            db.add(ShipmentEvent(awb=req.awb, conversation_id=conv.id, event_type="Not contacted: customer opted out"))
+        else:
+            db.add(Message(conversation_id=conv.id, sender="agent", text=opener))
+            db.add(ShipmentEvent(awb=req.awb, conversation_id=conv.id, event_type="OUTBOUND_SENT"))
         db.commit()
+        contacts.link(conv.id, conv.tms_api_key_hash, phone, blocked)
 
         return EvalStartResponse(
             conversation_id=conv.id,
-            messages=[EvalReplyMessage(text=opener)],
+            messages=[] if blocked else [EvalReplyMessage(text=opener)],
         )
     finally:
         db.close()
@@ -167,11 +176,18 @@ async def handle_customer(conv_id: str, req: EvalMessageRequest):
             db.add(ShipmentEvent(awb=conv.awb, conversation_id=conv.id, event_type="CUSTOMER_REPLIED"))
             db.commit()
 
-            if conv.human_takeover or conv.state in ("OPTED_OUT", "ABUSE_CLOSED", "HUMAN_TAKEOVER"):
+            if conv.state == "OPTED_OUT" or (classify(req.text) != "opt_out" and (
+                    conv.human_takeover or conv.state in ("ABUSE_CLOSED", "HUMAN_TAKEOVER"))):
                 return EvalMessageResponse(messages=[])
 
             tms = TMS(fernet.decrypt(conv.tms_api_key.encode()).decode())
             pending = json.loads(conv.pending_action) if conv.pending_action else None
+            write = tms.write
+            async def logged_write(awb, action, payload):
+                status = await write(awb, action, payload)
+                db.add(ShipmentEvent(awb=awb, conversation_id=conv.id, event_type=f"TMS {action}: {status}"))
+                return status
+            tms.write = logged_write
             async def ask(message):                      # records tokens and cost
                 found, p, c = await interpret(message)
                 conv.prompt_tokens = (conv.prompt_tokens or 0) + p
@@ -189,6 +205,12 @@ async def handle_customer(conv_id: str, req: EvalMessageRequest):
             db.add(Message(conversation_id=conv.id, sender="agent", text=reply))
             db.add(ShipmentEvent(awb=conv.awb, conversation_id=conv.id, event_type=f"STATE_{state}"))
             db.commit()
+            if state == "OPTED_OUT":                  # covers the customer's other shipments
+                for other in db.query(Conversation).filter(Conversation.id.in_(contacts.opt_out(conv.id))):
+                    other.state, other.pending_action = "OPTED_OUT", None
+                    db.add(ShipmentEvent(awb=other.awb, conversation_id=other.id,
+                                         event_type="Opted out: same customer"))
+                db.commit()
             return EvalMessageResponse(messages=[EvalReplyMessage(text=reply)])
         finally:
             db.close()
