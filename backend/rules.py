@@ -25,7 +25,10 @@ DAYS = [(2, r"day after tomorrow|parso|परसों|நாளை மறுந
         (0, r"today|\baaj\b|आज|இன்று")]
 SLOTS = [("morning", r"morning|subah|सुबह|காலை"),
          ("afternoon", r"afternoon|dopahar|दोपहर|மதியம்"),
-         ("evening", r"evening|shaam|शाम|மாலை")]
+         ("evening", r"evening|shaam|शाम|மாலை|after (office|work)|office (hours )?ke baad|office se aa|ஆபீஸ் முடிந்த")]
+WEEKDAYS = [r"monday|somwar|सोमवार|திங்க", r"tuesday|mangalwar|मंगलवार|செவ்வா", r"wednesday|budhwar|बुधवार|புதன்",
+            r"thursday|guruwar|गुरुवार|வியாழ", r"friday|shukrawar|शुक्रवार|வெள்ளி", r"saturday|shaniwar|शनिवार|சனி",
+            r"sunday|raviwar|itwar|रविवार|இஞாயிறு|ஞாயிறு"]
 
 def first(table, text):
     return next((value for value, pattern in table if re.search(pattern, text)), None)
@@ -46,9 +49,12 @@ def classify(text):
     if re.search(ADDRESS, n): return "address_update"
     return "unknown"   # -> LLM (if no PII), else redirect / human review
 
-def parse_slot(text):
+def parse_slot(text, today=None):
     n = norm(text)
-    return {"day_offset": first(DAYS, n), "slot": first(SLOTS, n)}
+    day = first(DAYS, n)
+    if day is None and today:
+        day = next(((i - today.weekday()) % 7 for i, p in enumerate(WEEKDAYS) if re.search(p, n)), None)
+    return {"day_offset": day, "slot": first(SLOTS, n)}
 
 def delivery_date(today, offset):
     """today = current date in IST. Returns None for Sunday or beyond 3 days: ask again."""

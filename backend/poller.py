@@ -1,7 +1,7 @@
 """Background loop: poll open NDRs, send the opener once, one reminder, then hand to the desk."""
 import asyncio, logging, os
 from datetime import datetime, timedelta, timezone
-from agent import say
+from agent import opener as first_message, say
 from tms import TMS, tenant_of
 
 log = logging.getLogger("poller")
@@ -33,7 +33,7 @@ async def poll(key, fernet, Session, Conv, Msg, Event):
                     skipped.append(n["awb"]); continue
                 try:                              # one bad record must not drop the page
                     lang = n["customer"].get("preferred_language") or "en"
-                    opener = say("open", lang, brand=n.get("brand", ""), awb=n["awb"])
+                    opener = first_message(n.get("reason_code"), lang, n.get("brand", ""), n["awb"])
                 except (KeyError, AttributeError, TypeError) as e:
                     log.error("bad NDR %s: %s", n.get("awb"), type(e).__name__); continue
                 seen.add(n["awb"]); added.append(n["awb"])

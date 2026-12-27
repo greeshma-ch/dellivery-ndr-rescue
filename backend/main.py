@@ -18,7 +18,7 @@ from cryptography.fernet import Fernet
 from sqlalchemy import text, Column, String, Text, Integer, Float, Boolean, DateTime
 from sqlalchemy.orm import declarative_base, sessionmaker
 
-from agent import handle, say
+from agent import handle, opener as first_message
 from llm import cost_inr, interpret
 from poller import run
 from tms import TMS, db as engine, tenant_of   # one engine, one tenant hash, one outbox
@@ -136,7 +136,7 @@ async def eval_start_conversation(req: EvalStartRequest):
         ndr = r.json()["data"][0] if r is not None and r.is_success and r.json()["data"] else {}
         conv.language = ndr.get("customer", {}).get("preferred_language") or "en"
         conv.reason_code = ndr.get("reason_code")
-        opener = say("open", conv.language, brand=ndr.get("brand", ""), awb=req.awb)
+        opener = first_message(conv.reason_code, conv.language, ndr.get("brand", ""), req.awb)
         db.add(Message(conversation_id=conv.id, sender="agent", text=opener))
         db.add(ShipmentEvent(awb=req.awb, conversation_id=conv.id, event_type="OUTBOUND_SENT"))
         db.commit()
@@ -220,9 +220,17 @@ def overview():
         with engine.connect() as c:
             writes = c.execute(text("SELECT tenant, awb, action, status FROM outbox")).all()
         done = lambda *a: len({(w.tenant, w.awb) for w in writes if w.status == "succeeded" and w.action in a})
-        kpis = {"Conversations": len(convs),
+        born = {c.id: c.created_at for c in convs}
+        mins = sorted((e.created_at - born[e.conversation_id]).total_seconds() / 60
+                      for e in db.query(ShipmentEvent).filter_by(event_type="STATE_RESOLVED")
+                      if e.conversation_id in born)
+        rescued = done("reattempt", "address", "payment-mode")
+        kpis = {"Contacted": len({c.awb for c in convs}),
+                "Resolved": sum(c.state == "RESOLVED" for c in convs),
+                "Rescued % of replies": f"{min(100, round(100 * rescued / len(replied))) if replied else 0}%",
+                "Median time to resolve": f"{mins[len(mins) // 2]:.0f} min" if mins else "-",
                 "Reply rate": f"{round(100 * len(replied) / len(convs)) if convs else 0}%",
-                "Rescued AWBs": done("reattempt", "address", "payment-mode"),
+                "Rescued AWBs": rescued,
                 "RTO AWBs": done("rto"),
                 "Needs review": sum(c.state == "NEEDS_REVIEW" for c in convs),
                 "Opted out": sum(c.state == "OPTED_OUT" for c in convs),

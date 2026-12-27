@@ -40,7 +40,33 @@ T = {k: dict(zip(L, v)) for k, v in {
 
 FIELDS = [("line1", "house number and street"), ("landmark", "landmark"), ("pincode", "6-digit pincode")]
 
+WORDS = {   # hinglish, hi, ta
+ "day": ["din", "दिन", "நாள்"], "morning / afternoon / evening": ["subah / dopahar / shaam", "सुबह / दोपहर / शाम", "காலை / மதியம் / மாலை"],
+ "house number and street": ["ghar number aur street", "मकान नंबर और गली", "வீட்டு எண், தெரு"],
+ "landmark": ["landmark", "पास की पहचान", "அடையாளம்"], "6-digit pincode": ["6 digit pincode", "6 अंकों का पिनकोड", "6 இலக்க பின்கோடு"],
+ "serviceable pincode": ["doosra pincode", "दूसरा पिनकोड", "வேறு பின்கோடு"]}
+OPENERS = {
+ "address": ["we couldn't find the address. Send house number, street, landmark and pincode.",
+   "address nahi mila. Ghar number, street, landmark aur pincode bhejein.", "पता नहीं मिला। मकान नंबर, गली, पहचान और पिनकोड भेजें।",
+   "முகவரி கிடைக்கவில்லை. வீட்டு எண், தெரு, அடையாளம், பின்கோடு அனுப்பவும்."],
+ "cod": ["cash wasn't ready. Reply PAY ONLINE, or tell me a day and time.", "cash ready nahi tha. PAY ONLINE likhein, ya din aur time batayein.",
+   "नकद तैयार नहीं था। PAY ONLINE लिखें, या दिन और समय बताएँ।", "பணம் தயாராக இல்லை. PAY ONLINE என அனுப்பவும், அல்லது நாள், நேரம் சொல்லுங்கள்."],
+ "refus": ["the order was not accepted. Still want it? Tell me a day and time, or reply CANCEL.",
+   "order accept nahi hua. Chahiye to din aur time batayein, warna CANCEL likhein.",
+   "ऑर्डर स्वीकार नहीं हुआ। चाहिए तो दिन और समय बताएँ, वरना CANCEL लिखें।", "ஆர்டர் ஏற்கப்படவில்லை. வேண்டுமெனில் நாள், நேரம் சொல்லுங்கள்; இல்லையெனில் CANCEL."],
+ "future": ["you asked for a later delivery. Which day and time?", "aapne baad mein delivery maangi thi. Kaunsa din aur time?",
+   "आपने बाद में डिलीवरी माँगी थी। कौन सा दिन और समय?", "நீங்கள் பின்னர் டெலிவரி கேட்டீர்கள். எந்த நாள், நேரம்?"]}
+HELLO = ["Hi, about your {brand} order {awb}: ", "Hi, aapke {brand} order {awb} ke liye: ",
+         "नमस्ते, आपके {brand} ऑर्डर {awb} के बारे में: ", "வணக்கம், உங்கள் {brand} ஆர்டர் {awb}: "]
+
+def opener(reason, lang, brand, awb):
+    r, i = (reason or "").lower(), L.index(lang) if lang in L else 0
+    kind = next((k for k in OPENERS if k in r), None)
+    return HELLO[i].format(brand=brand, awb=awb) + OPENERS[kind][i] if kind else say("open", lang, brand=brand, awb=awb)
+
 def say(key, lang, **kw):
+    if key == "need" and lang in L[1:]:
+        kw["missing"] = ", ".join(WORDS.get(w, [w] * 3)[L.index(lang) - 1] for w in kw["missing"].split(", "))
     return T[key].get(lang, T[key]["en"]).format(**kw)
 
 def detect(text, current):
@@ -59,9 +85,11 @@ async def serviceable(tms, pin):
 async def handle(text, state, pending, lang, awb, tms, today, llm=None):
     """pending is a dict or None. Returns (reply, state, pending, lang)."""
     lang, intent = detect(text, lang), classify(text)
-    slot = parse_slot(text)
+    slot = parse_slot(text, today)
     collecting = (pending or {}).get("action") == "address" and "parts" in (pending or {})
     stop_hint = False
+    if intent == "unknown" and not collecting and {"line1", "landmark"} <= parse_address(text).keys():
+        intent = "address_update"
     if llm and intent == "unknown" and not collecting and not any(v is not None for v in slot.values()):
         found = await llm(text)
         if found:
