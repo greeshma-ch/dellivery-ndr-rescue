@@ -32,6 +32,14 @@ T = {k: dict(zip(L, v)) for k, v in {
   "संदेश बंद करने के लिए STOP लिखें।", "செய்திகளை நிறுத்த STOP என்று அனுப்பவும்."],
  "no_ok": ["Okay, nothing changed. Which day and time suit you?", "Theek hai, kuch nahi badla. Kaunsa din aur time theek hai?",
   "ठीक है, कुछ नहीं बदला। कौन सा दिन और समय ठीक है?", "சரி, எதுவும் மாற்றவில்லை. எந்த நாள், நேரம் வசதி?"],
+ "handoff": ["I can't arrange exchanges or returns here. I've asked our team to help you.",
+  "Exchange ya return main yahan nahi kar sakta. Maine team se madad maangi hai.",
+  "एक्सचेंज या रिटर्न मैं यहाँ नहीं कर सकता। मैंने टीम से मदद माँगी है।",
+  "பரிமாற்றம், அல்லது திருப்பி அனுப்புதல் இங்கு செய்ய இயலாது. எங்கள் குழுவிடம் உதவி கேட்டுள்ளேன்."],
+ "refund": ["I can't promise a refund. I've asked our team to check. I can still arrange re-delivery.",
+  "Refund ka vaada nahi kar sakta. Team ko check karne ko kaha hai. Re-delivery abhi bhi ho sakti hai.",
+  "रिफ़ंड का वादा नहीं कर सकता। टीम से जाँचने को कहा है। दोबारा डिलीवरी अभी भी हो सकती है।",
+  "பணத்தைத் திருப்புவதாக உறுதியளிக்க இயலாது. எங்கள் குழுவிடம் சரிபார்க்கக் கேட்டுள்ளேன். மீண்டும் டெலிவரி ஏற்பாடு செய்யலாம்."],
  "close": ["Sorry for the trouble. Closing this chat.", "Pareshani ke liye sorry. Chat band kar rahe hain.",
   "असुविधा के लिए खेद है। चैट बंद कर रहे हैं।", "சிரமத்திற்கு வருந்துகிறோம். உரையாடலை முடிக்கிறோம்."],
  "no_promise": ["Sorry, I can't offer discounts or refunds. I can help with re-delivery.", "Sorry, discount ya refund nahi de sakta. Re-delivery mein madad kar sakta hoon.",
@@ -126,7 +134,11 @@ async def handle(text, state, pending, lang, awb, tms, today, llm=None):
         ok = await tms.write(awb, "opt-out", {}) == "succeeded"
         return out("stop", "OPTED_OUT", None if ok else {"retry_opt_out": True})
     if intent == "close_politely": return out("close", "ABUSE_CLOSED")
-    if intent == "no_promise": return out("no_promise", state, pending)
+    if intent == "no_promise":
+        if re.search(r"refund|रिफ|பணத்தைத்", text, re.I):        # no promise, but a person should look
+            return out("refund", "NEEDS_REVIEW")
+        return out("no_promise", state, pending)
+    if intent == "handoff": return out("handoff", "NEEDS_REVIEW")      # a person decides; no TMS write
 
     if intent == "yes":
         if pending and "parts" in pending:          # "yes" while details are still missing

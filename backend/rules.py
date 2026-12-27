@@ -11,12 +11,14 @@ YES = {"yes", "yes correct", "haan", "haan sahi hai", "हाँ", "हाँ �
 
 ABUSE = r"idiot|useless|worst company|go to hell|bekaa?r|pagal|dimaag mat|बेकार|பயனற்ற"
 PROMISE = r"discount|refund|free delivery|छूट|தள்ளுபடி"
-CANCEL = (r"never ordered|don'?t want|cancel|order hi nahi|nahi chahiye|wapas le|"
+CANCEL = (r"never ordered|(don'?t|dont|do not) want|cancel|order hi nahi|nahi chahiye|wapas le|"
           r"ऑर्डर नहीं किया|नहीं चाहिए|रद्द|ஆர்டர் செய்யவில்லை|வேண்டாம்|ரத்து")
 CHANGE = (r"(wrong|change|new|update|incorrect)\b.{0,25}address|address\b.{0,25}(wrong|change|incorrect|galat)|"
           r"पता गलत|पता बदल|முகவரி தவறு|முகவரியை மாற்ற")
 ADDRESS = (r"(address|pata\b|पता|முகவரி).{0,40}(wrong|change|incorrect|galat|badal|गलत|बदल|தவறு|மாற்ற)|"
            r"(wrong|change|incorrect|update|new|galat|naya).{0,20}(address|pata\b)")
+AFTERSALES = (r"exchange|replacement|\breplace\b|\breturn\b|(different|wrong) (size|colou?r)|"
+              r"एक्सचेंज|பரிமாற்ற")
 PREPAID = r"pay online|online pay|upi|payment link|ऑनलाइन|ஆன்லைனில்"
 
 # Order matters: "day after tomorrow" must be tested before "tomorrow".
@@ -38,8 +40,8 @@ def classify(text):
     if n in STOP or re.search(r"\b(stop|don'?t|do not) (messaging|message|texting)\b", n): return "opt_out"
     if n in YES: return "yes"
     if n in {"no", "nope", "nahi", "नहीं", "இல்லை"}: return "no"
-    for intent, pattern in [("close_politely", ABUSE), ("no_promise", PROMISE),
-                            ("rto", CANCEL), ("prepaid", PREPAID)]:
+    for intent, pattern in [("close_politely", ABUSE), 
+                            ("rto", CANCEL), ("handoff", AFTERSALES), ("no_promise", PROMISE), ("prepaid", PREPAID)]:
         if re.search(pattern, n):
             # "don't cancel, come tomorrow" is mixed: never RTO on it
             if intent == "rto" and (first(DAYS, n) is not None or re.search(r"(don'?t|dont|do not) cancel|cancel mat", n)):
