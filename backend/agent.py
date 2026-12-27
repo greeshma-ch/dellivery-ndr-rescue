@@ -28,6 +28,8 @@ T = {k: dict(zip(L, v)) for k, v in {
  "checking": ["We've received your request; our delivery team will confirm it.", "Request mil gayi hai; delivery team confirm karegi.",
   "अनुरोध मिल गया है; डिलीवरी टीम पुष्टि करेगी।", "உங்கள் கோரிக்கை கிடைத்தது; டெலிவரி குழு உறுதி செய்யும்."],
  "stop": ["You won't get more messages.", "Ab aapko message nahi aayenge.", "अब आपको संदेश नहीं भेजे जाएँगे।", "இனி செய்திகள் வராது."],
+ "stop_hint": ["To stop these messages, reply STOP.", "Message band karne ke liye STOP likhein.",
+  "संदेश बंद करने के लिए STOP लिखें।", "செய்திகளை நிறுத்த STOP என்று அனுப்பவும்."],
  "close": ["Sorry for the trouble. Closing this chat.", "Pareshani ke liye sorry. Chat band kar rahe hain.",
   "असुविधा के लिए खेद है। चैट बंद कर रहे हैं।", "சிரமத்திற்கு வருந்துகிறோம். உரையாடலை முடிக்கிறோம்."],
  "no_promise": ["Sorry, I can't offer discounts or refunds. I can help with re-delivery.", "Sorry, discount ya refund nahi de sakta. Re-delivery mein madad kar sakta hoon.",
@@ -54,12 +56,25 @@ async def serviceable(tms, pin):
     if r is None or not r.is_success: return None
     return r.json().get("serviceable")     # VERIFY this field against the sandbox
 
-async def handle(text, state, pending, lang, awb, tms, today):
+async def handle(text, state, pending, lang, awb, tms, today, llm=None):
     """pending is a dict or None. Returns (reply, state, pending, lang)."""
     lang, intent = detect(text, lang), classify(text)
+    slot = parse_slot(text)
+    collecting = (pending or {}).get("action") == "address" and "parts" in (pending or {})
+    stop_hint = False
+    if llm and intent == "unknown" and not collecting and not any(v is not None for v in slot.values()):
+        found = await llm(text)
+        if found:
+            intent = {"cancel": "rto", "prepaid": "prepaid", "address_change": "address_update",
+                      "abuse": "close_politely", "discount": "no_promise", "reattempt": "reattempt"}.get(found["intent"], "unknown")
+            stop_hint = found["intent"] == "stop"     # opting out needs the customer's own STOP
+            if intent == "reattempt":
+                slot = {"day_offset": found["day_offset"], "slot": found["slot"]}
+                if slot == {"day_offset": None, "slot": None}: intent = "unknown"
     def out(key, state="OPEN", pend=None, **kw):
         return say(key, lang, **kw), state, pend, lang
 
+    if stop_hint: return out("stop_hint", state, pending)
     if intent == "opt_out":
         ok = await tms.write(awb, "opt-out", {}) == "succeeded"
         return out("stop", "OPTED_OUT", None if ok else {"retry_opt_out": True})
@@ -80,8 +95,6 @@ async def handle(text, state, pending, lang, awb, tms, today):
         return out("prepaid", "AWAITING_CONFIRM", {"action": "payment-mode", "payload": {"mode": "prepaid"}})
 
     old = pending or {}
-    slot = parse_slot(text)
-    collecting = old.get("action") == "address" and "parts" in old
     if intent == "address_update" or (collecting and intent == "unknown"):
         have, new = old.get("parts", {}), parse_address(text)
         gaps = [k for k, _ in FIELDS[:2] if not have.get(k)]

@@ -19,6 +19,7 @@ from sqlalchemy import text, Column, String, Text, Integer, Float, Boolean, Date
 from sqlalchemy.orm import declarative_base, sessionmaker
 
 from agent import handle, say
+from llm import cost_inr, interpret
 from poller import run
 from tms import TMS, db as engine, tenant_of   # one engine, one tenant hash, one outbox
 
@@ -168,9 +169,18 @@ async def eval_handle_message(conv_id: str, req: EvalMessageRequest):
 
             tms = TMS(fernet.decrypt(conv.tms_api_key.encode()).decode())
             pending = json.loads(conv.pending_action) if conv.pending_action else None
+            async def ask(message):                      # records tokens and cost
+                found, p, c = await interpret(message)
+                conv.prompt_tokens = (conv.prompt_tokens or 0) + p
+                conv.completion_tokens = (conv.completion_tokens or 0) + c
+                conv.estimated_cost_inr = (conv.estimated_cost_inr or 0) + cost_inr(p, c)
+                if p:
+                    db.add(ShipmentEvent(awb=conv.awb, conversation_id=conv.id, event_type="LLM_USED"))
+                return found
+
             reply, state, pending, lang = await handle(
                 req.text, conv.state, pending, conv.language or "en", conv.awb, tms,
-                datetime.now(IST).date())
+                datetime.now(IST).date(), ask)
             conv.state, conv.language = state, lang
             conv.pending_action = json.dumps(pending, ensure_ascii=False) if pending else None
             db.add(Message(conversation_id=conv.id, sender="agent", text=reply))
@@ -217,7 +227,7 @@ def overview():
                 "Needs review": sum(c.state == "NEEDS_REVIEW" for c in convs),
                 "Opted out": sum(c.state == "OPTED_OUT" for c in convs),
                 "Unverified writes": sum(w.status in ("unknown", "pending") for w in writes),
-                "LLM cost": f"₹{sum(c.estimated_cost_inr or 0 for c in convs):.2f}"}
+                "LLM cost": f"₹{sum(c.estimated_cost_inr or 0 for c in convs):.4f}"}
         return {"kpis": kpis, "conversations": [row(c) for c in convs[:1000]]}
 
 

@@ -1,0 +1,32 @@
+"""python test_llm.py  (fake model and fake TMS: no key or network needed)"""
+import asyncio, json, os
+os.environ.update(DATABASE_URL="sqlite://", GROQ_API_KEY="fake")
+from datetime import date
+import httpx
+from tms import TMS
+from agent import handle
+from llm import interpret, safe_text
+
+def model(answer):
+    reply = {"usage": {"prompt_tokens": 100, "completion_tokens": 20},
+             "choices": [{"message": {"content": json.dumps(answer)}}]}
+    return lambda text: interpret(text, httpx.MockTransport(lambda r: httpx.Response(200, json=reply)))
+
+async def main():
+    writes = []
+    def fake(req):
+        writes.append(req.url.path)
+        return httpx.Response(200, json={})
+    t = TMS("k", httpx.MockTransport(fake))
+    async def run(answer):
+        ask = model(answer)
+        async def llm(text): return (await ask(text))[0]
+        return await handle("come when my shift is over", "OPEN", None, "en", "A1", t, date(2026, 12, 28), llm)
+    reply, state, pending, _ = await run({"intent": "reattempt", "day_offset": 1, "slot": "evening"})
+    assert state == "AWAITING_CONFIRM" and pending["payload"]["date"] == "2026-12-29" and not writes
+    for intent in ("stop", "cancel", "yes", "other"):       # the model alone never writes
+        await run({"intent": intent})
+    assert not writes
+    assert safe_text("call 98765 43210") == "call [PHONE]" and safe_text("flat 4, MG Road") is None
+    print("all passed")
+asyncio.run(main())
