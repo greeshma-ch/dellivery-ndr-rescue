@@ -7,15 +7,16 @@
 <style>
 :root{--ink:#17191c;--muted:#5c636b;--line:#dfe2e6;--tint:#f5f6f7;--action:#1d4e89;--warn:#8a5300;--bad:#a4221b;color-scheme:light}
 *{box-sizing:border-box}
-body{margin:0;background:#fff;color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-variant-numeric:tabular-nums}
+body{margin:0;height:100vh;display:flex;flex-direction:column;background:#fff;color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-variant-numeric:tabular-nums}
 button,input{font:inherit;color:inherit}
 button{cursor:pointer;background:#fff;border:1px solid var(--line);border-radius:4px;padding:6px 12px}
 :focus-visible{outline:2px solid var(--action);outline-offset:-2px}
 header{display:flex;justify-content:space-between;align-items:center;padding:10px 20px;border-bottom:1px solid var(--line)}
 .brand{font-weight:600;font-size:16px}.header-actions{display:flex;gap:12px;align-items:center;color:var(--muted);font-size:13px}
-#kpis{display:flex;flex-wrap:wrap;border-bottom:1px solid var(--line);padding:0 8px}
-.kpi{padding:10px 12px}.kpi .val{font-size:20px;font-weight:600}.kpi .lbl{color:var(--muted);font-size:13px}
-main{display:grid;grid-template-columns:380px minmax(0,1fr);height:calc(100vh - 130px);min-height:480px}
+#kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));border-bottom:1px solid var(--line)}
+.kpi{padding:10px 20px;box-shadow:1px 0 var(--line)}.kpi .val{font-size:20px;font-weight:600}.kpi .lbl{color:var(--muted);font-size:13px}
+.container{flex:1;display:flex;flex-direction:column;min-height:0}
+main{display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns:380px minmax(0,1fr);flex:1;min-height:0}
 .card{display:flex;flex-direction:column;overflow:hidden;min-height:0}.card+.card{border-left:1px solid var(--line)}
 .queue-head{padding:10px 12px;border-bottom:1px solid var(--line)}
 input{border:1px solid var(--line);border-radius:4px;padding:7px 10px;width:100%}
@@ -38,7 +39,7 @@ input{border:1px solid var(--line);border-radius:4px;padding:7px 10px;width:100%
 #auth-modal{position:fixed;inset:0;background:#fff;display:flex;align-items:center;justify-content:center;z-index:50}
 .modal{width:92%;max-width:360px}.modal input{margin-bottom:8px}#auth-err{color:var(--bad);min-height:20px}
 .hidden{display:none!important}
-@media(max-width:820px){main{grid-template-columns:1fr;height:auto}#list{max-height:45vh}#timeline{max-height:60vh}.card+.card{border-left:0;border-top:1px solid var(--line)}}
+@media(max-width:820px){body{height:auto}main{grid-template-rows:none}main{grid-template-columns:1fr;height:auto}#list{max-height:45vh}#timeline{max-height:60vh}.card+.card{border-left:0;border-top:1px solid var(--line)}}
 </style>
 </head>
 <body>
@@ -221,7 +222,7 @@ async function refresh() {
     $("kpis").replaceChildren(...Object.entries(d.kpis).map(([k, val]) => {
       const card = el("div", null, "kpi");
       card.append(el("div", String(val), "val"), el("div", k, "lbl"));
-      if (/rescued/i.test(k)) card.append(el("div", "Rescue actions written to TMS", "sub"));
+      if (/rescued/i.test(k)) card.title = "Rescue actions written to TMS";
       return card;
     }));
 
