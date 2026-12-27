@@ -18,6 +18,7 @@ customer reply -> rules -> (LLM only if unmatched) -> state machine -> "yes" -> 
 | `tms.py` | Rate limit, retries, idempotent writes |
 | `poller.py` | Polling, outreach, single reminder |
 | `static/index.html` | Ops console |
+| `static/chat.html` | Customer chat (`/chat.html?c=<conversation id>`) |
 
 ## Run locally
 ```
@@ -56,7 +57,7 @@ python eval_rules.py path/to/sample_conversations.jsonl
 The agent matches 300/300 sample conversations against a fake TMS. The rules were written using these samples, so this is not a measure of accuracy on new messages.
 
 ## Known limits
-- Messaging is simulated: outbound messages are recorded, not sent.
+- No real WhatsApp API: customers use the web chat, and links are not sent to them.
 - "Rescued" means a successful TMS write, not a delivered parcel.
 - Opt-out applies per shipment, not across a customer's shipments.
 - Pending or unknown writes are not reconciled automatically.

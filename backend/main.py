@@ -153,7 +153,10 @@ async def eval_start_conversation(req: EvalStartRequest):
 async def eval_handle_message(conv_id: str, req: EvalMessageRequest):
     if not ENABLE_EVAL_HOOKS:
         raise HTTPException(status_code=404, detail="Eval hooks disabled")
+    return await handle_customer(conv_id, req)
 
+
+async def handle_customer(conv_id: str, req: EvalMessageRequest):
     async with chat_locks[conv_id]:           # two quick messages can't both write
         db = SessionLocal()
         try:
@@ -189,6 +192,25 @@ async def eval_handle_message(conv_id: str, req: EvalMessageRequest):
             return EvalMessageResponse(messages=[EvalReplyMessage(text=reply)])
         finally:
             db.close()
+
+
+# ---------- Customer chat: the unguessable conversation id is the link's secret ----------
+@app.get("/api/chat/{conv_id}")
+def chat_history(conv_id: str):
+    with SessionLocal() as db:
+        if not db.get(Conversation, conv_id):
+            raise HTTPException(status_code=404)
+        msgs = db.query(Message).filter_by(conversation_id=conv_id).order_by(Message.id)
+        return {"messages": [{"mine": m.sender == "customer", "text": m.text,
+                              "at": m.created_at.isoformat() + "Z"} for m in msgs]}
+
+
+@app.post("/api/chat/{conv_id}")
+async def chat_send(conv_id: str, req: EvalMessageRequest):
+    if not req.text.strip() or len(req.text) > 500:
+        raise HTTPException(status_code=422, detail="Message must be 1 to 500 characters")
+    await handle_customer(conv_id, req)
+    return {"ok": True}
 
 
 # ---------- Ops console API ----------
