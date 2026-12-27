@@ -2,7 +2,7 @@
 
 A chat agent for failed cash-on-delivery shipments, with an ops console. See [docs/discovery.md](docs/discovery.md).
 
-**Live:** https://dellivery-ndr-rescue-im8v.onrender.com
+**Live:** <your-render-url>
 
 ## How it works
 ```
@@ -20,14 +20,35 @@ customer reply -> rules -> (LLM only if unmatched) -> state machine -> "yes" -> 
 | `static/index.html` | Ops console |
 | `static/chat.html` | Customer chat (`/chat.html?c=<conversation id>`) |
 
-## Run locally
+## Setup
+Python 3.10 or newer.
 ```
+cp .env.example .env
 cd backend
-pip install -r requirements.txt
+pip install -r requirements.txt python-dotenv
 python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
-# set FERNET_KEY and OPS_TOKEN, then:
-uvicorn main:app --workers 1
+# put that value in FERNET_KEY, choose an OPS_TOKEN, then:
+uvicorn main:app --env-file ../.env --workers 1
 ```
+Console: `http://localhost:8000/`
+
+## Test logins
+- **Ops console:** one shared token, provided privately with the submission. It is not stored in this repo.
+- **Customer chat:** no login. Use "Open customer chat" in the console.
+- **TMS sandbox key:** create your own with `POST /v1/sandbox/tenants`.
+
+## Feature status
+| Feature | Status |
+|---|---|
+| Eval hooks | Working |
+| Retries, rate limit, pagination, idempotent writes | Working |
+| Reschedule, address, prepaid, RTO, STOP | Verified on the sandbox |
+| English, Hindi, Hinglish, Tamil | Working; slot names stay English in Hindi and Tamil |
+| One reminder, then handoff to ops | Working |
+| Ops console, takeover, KPIs, customer web chat | Working |
+| LLM fallback (Groq) | Working; no backup provider |
+| Exchange, return, refund | Flagged for a person, never promised |
+| Real WhatsApp, voice calls, per-brand config | Not built |
 
 ## Environment variables
 | Name | Purpose | Default |
@@ -65,3 +86,12 @@ The agent matches 300/300 sample conversations against a fake TMS. The rules wer
 - Slot names stay in English in Hindi and Tamil read-backs.
 - With many TMS retries, a reply can take close to a minute.
 - The console queue shows the newest 1,000 rows per filter.
+
+## AI usage log
+| Tool | Used for |
+|---|---|
+| Claude (Anthropic) | Reviewing the plan, writing most of the backend, console, customer chat, tests and documents, and debugging |
+| Gemini | A first FastAPI skeleton and design notes, later reworked |
+| Groq `openai/gpt-oss-20b` | Runtime only: classifies messages the rules cannot read |
+
+I deployed the app, ran the live sandbox tests and reported the failures that drove the fixes.
