@@ -2,7 +2,7 @@
 
 A chat agent for failed cash-on-delivery shipments, with an ops console. See [docs/discovery.md](docs/discovery.md).
 
-**Live:** <your-render-url>
+**Live:** https://dellivery-ndr-rescue-im8v.onrender.com
 
 ## The parts of the application
 **1. Poller** (`backend/poller.py`). Every 5 minutes it reads open failed deliveries from the TMS, starts one chat per new shipment with a message matching the failure reason, sends one reminder if there is no reply, then hands the chat to the desk. It sends only within contact hours.
@@ -19,6 +19,25 @@ A chat agent for failed cash-on-delivery shipments, with an ops console. See [do
 
 **7. API and database** (`backend/main.py`). Eval hooks, chat and console routes, and four tables. See [ARCHITECTURE.md](ARCHITECTURE.md).
 
+## Architectural Flow
+```mermaid
+flowchart LR
+    subgraph Out["Outbound"]
+        A["TMS NDR feed"] --> B["Poller"] --> C["Opener<br/>(by reason)"]
+    end
+
+    subgraph In["Inbound"]
+        D["Customer reply"] --> E{"Rules"}
+        E -- "match" --> G["State machine"]
+        E -- "miss" --> F["LLM"] --> G
+        G --> H{"'yes'?"}
+        H -- "yes" --> I["TMS write"]
+        H -- "no" --> G
+    end
+
+    C -.-> D
+ ```
+ 
 ## Run it on your machine
 You need Python 3.10 or newer and Git. Commands are for bash; Windows PowerShell differences are noted.
 
@@ -124,6 +143,7 @@ Set `BRAND_CONFIG` to JSON keyed by the TMS brand name. Unlisted brands have no 
 - Slot names stay in English in Hindi and Tamil read-backs.
 - With many TMS retries, a reply can take close to a minute.
 - The console queue shows the newest 1,000 rows per filter.
+- The console is single-client for this pilot. Per-tenant views and logins would come next.
 
 ## AI usage log
 | Tool | Used for |
