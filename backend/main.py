@@ -213,7 +213,7 @@ def row(c):                                   # never expose the tenant key
 
 
 @app.get("/api/ops/overview", dependencies=ops)
-def overview():
+def overview(state: str = "ALL", q: str = ""):
     with SessionLocal() as db:
         convs = db.query(Conversation).order_by(Conversation.created_at.desc()).all()
         replied = {m.conversation_id for m in db.query(Message).filter(Message.sender == "customer")}
@@ -236,7 +236,17 @@ def overview():
                 "Opted out": sum(c.state == "OPTED_OUT" for c in convs),
                 "Unverified writes": sum(w.status in ("unknown", "pending") for w in writes),
                 "LLM cost": f"₹{sum(c.estimated_cost_inr or 0 for c in convs):.4f}"}
-        return {"kpis": kpis, "conversations": [row(c) for c in convs[:1000]]}
+        shown = db.query(Conversation)                 # filter in the DB, then limit
+        if state == "HUMAN":
+            shown = shown.filter(Conversation.human_takeover.is_(True))
+        elif state != "ALL":
+            shown = shown.filter(Conversation.state == state)
+        term = q.strip()[:40]
+        if term:
+            shown = shown.filter(Conversation.awb.icontains(term, autoescape=True)
+                                 | Conversation.language.icontains(term, autoescape=True))
+        shown = shown.order_by(Conversation.created_at.desc()).limit(1000)
+        return {"kpis": kpis, "conversations": [row(c) for c in shown]}
 
 
 @app.get("/api/ops/conversations/{conv_id}", dependencies=ops)

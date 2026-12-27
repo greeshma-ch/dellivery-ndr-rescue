@@ -129,7 +129,7 @@ async function api(path, body) {
 function renderFilters() {
   $("filters").replaceChildren(...FILTERS.map(([key, label]) => {
     const b = el("button", label, "pill" + (activeFilter === key ? " active" : ""));
-    b.onclick = () => { activeFilter = key; renderFilters(); renderList(); };
+    b.onclick = () => { activeFilter = key; renderFilters(); renderList(); refresh(); };
     return b;
   }));
 }
@@ -215,7 +215,7 @@ async function show(id) {
 async function refresh() {
   if (!token) { $("auth-modal").classList.remove("hidden"); return; }
   try {
-    const d = await api("overview");
+    const d = await api("overview?" + new URLSearchParams({ state: activeFilter, q: searchQuery.trim() }));
     $("auth-modal").classList.add("hidden");
     $("sync-status").textContent = "Updated " + new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
@@ -254,7 +254,7 @@ $("btn-logout").onclick = () => {
   $("tok-in").value = "";
   $("auth-modal").classList.remove("hidden");
 };
-$("search").oninput = e => { searchQuery = e.target.value; renderList(); };
+$("search").oninput = e => { searchQuery = e.target.value; renderList(); clearTimeout(window.t); window.t = setTimeout(refresh, 300); };
 
 renderFilters();
 refresh();
