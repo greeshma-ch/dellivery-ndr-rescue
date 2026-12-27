@@ -2,7 +2,7 @@
 
 A chat agent for failed cash-on-delivery shipments, with an ops console. See [docs/discovery.md](docs/discovery.md).
 
-**Live:** <your-render-url>
+**Live:** https://dellivery-ndr-rescue-im8v.onrender.com
 
 ## How it works
 ```
