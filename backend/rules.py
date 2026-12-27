@@ -37,6 +37,7 @@ def classify(text):
     n = norm(text)
     if n in STOP or re.search(r"\b(stop|don'?t|do not) (messaging|message|texting)\b", n): return "opt_out"
     if n in YES: return "yes"
+    if n in {"no", "nope", "nahi", "नहीं", "இல்லை"}: return "no"
     for intent, pattern in [("close_politely", ABUSE), ("no_promise", PROMISE),
                             ("rto", CANCEL), ("prepaid", PREPAID)]:
         if re.search(pattern, n):

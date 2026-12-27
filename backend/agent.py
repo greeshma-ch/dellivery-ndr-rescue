@@ -30,6 +30,8 @@ T = {k: dict(zip(L, v)) for k, v in {
  "stop": ["You won't get more messages.", "Ab aapko message nahi aayenge.", "अब आपको संदेश नहीं भेजे जाएँगे।", "இனி செய்திகள் வராது."],
  "stop_hint": ["To stop these messages, reply STOP.", "Message band karne ke liye STOP likhein.",
   "संदेश बंद करने के लिए STOP लिखें।", "செய்திகளை நிறுத்த STOP என்று அனுப்பவும்."],
+ "no_ok": ["Okay, nothing changed. Which day and time suit you?", "Theek hai, kuch nahi badla. Kaunsa din aur time theek hai?",
+  "ठीक है, कुछ नहीं बदला। कौन सा दिन और समय ठीक है?", "சரி, எதுவும் மாற்றவில்லை. எந்த நாள், நேரம் வசதி?"],
  "close": ["Sorry for the trouble. Closing this chat.", "Pareshani ke liye sorry. Chat band kar rahe hain.",
   "असुविधा के लिए खेद है। चैट बंद कर रहे हैं।", "சிரமத்திற்கு வருந்துகிறோம். உரையாடலை முடிக்கிறோம்."],
  "no_promise": ["Sorry, I can't offer discounts or refunds. I can help with re-delivery.", "Sorry, discount ya refund nahi de sakta. Re-delivery mein madad kar sakta hoon.",
@@ -90,13 +92,20 @@ async def handle(text, state, pending, lang, awb, tms, today, llm=None):
     slot = parse_slot(text, today)
     collecting = (pending or {}).get("action") == "address" and "parts" in (pending or {})
     stop_hint = False
+    if intent == "no":
+        return say("no_ok", lang), "OPEN", None, lang
+    ruled_out = re.search(r"(\bnot\b|n't\b|\bcannot\b|\bcant\b).{0,25}(available|free|home|today|tomorrow)|"
+                          r"(today|tomorrow|aaj|kal|आज|कल).{0,15}(\bnahi\b|नहीं)|(இன்று|நாளை).{0,20}(முடியாது|இல்லை)", text, re.I)
+    dated = re.search(r"\b\d{1,2}(st|nd|rd|th)\b(?! (floor|cross|main|phase|block|stage))", text, re.I)
+    if (ruled_out or dated) and intent in ("reattempt", "unknown") and not collecting:
+        intent, slot = "unknown", {"day_offset": None, "slot": slot["slot"]}   # model decides the day
     if intent == "unknown" and not collecting and {"line1", "landmark"} <= parse_address(text).keys():
         intent = "address_update"
     if intent == "unknown" and not collecting and "," in text and re.search(
             r"\b(nagar|road|street|sector|colony|marg|lane|flat|house|plot|near)\b|गली|தெரு", text, re.I):
         intent = "address_update"
     known = any(v is not None for v in slot.values())
-    half = known and None in slot.values() and len(text.split()) > 1 and not pending   # e.g. "29th evening"
+    half = known and None in slot.values() and len(text.split()) > 1 and (pending or {}).get("day") is None   # e.g. "29th evening"
     if llm and intent == "unknown" and not collecting and (not known or half):
         found = await llm(text)
         if found and known:                    # model only fills the gap; rule values win

@@ -31,6 +31,15 @@ async def main():
     async def llm(text): return (await ask(text))[0]
     reply, *_ = await handle("29th evening", "OPEN", None, "en", "A1", t, date(2026, 12, 28), llm)
     assert "Tue 29 Dec, evening" in reply and not writes      # day from model, slot from rules
+    long = "reschedule to 29th evening as I am not available today and tomorrow"
+    reply, state, *_ = await handle(long, "OPEN", None, "en", "A1", t, date(2026, 12, 27))
+    assert state == "OPEN" and "day" in reply                     # no model: ask, don't guess
+    ask = model({"intent": "reattempt", "day_offset": 2, "slot": "evening"})
+    async def llm2(text): return (await ask(text))[0]
+    reply, state, pending, _ = await handle(long, "OPEN", None, "en", "A1", t, date(2026, 12, 27), llm2)
+    assert "Tue 29 Dec, evening" in reply
+    reply, state, pending, _ = await handle("No", state, pending, "en", "A1", t, date(2026, 12, 27), llm2)
+    assert pending is None and state == "OPEN" and not writes
     assert safe_text("call 98765 43210") == "call [PHONE]" and safe_text("flat 4, MG Road") is None
     print("all passed")
 asyncio.run(main())
